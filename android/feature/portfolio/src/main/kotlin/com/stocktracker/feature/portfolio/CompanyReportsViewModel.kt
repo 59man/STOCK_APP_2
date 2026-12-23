@@ -206,7 +206,8 @@ class CompanyReportsViewModel internal constructor(
             viewModelScope.launch {
                 val history = fxHistory(currency)
                 ratesRunning -= currency
-                if (history.isEmpty() && currency !in state.value.rates) ratesMissing += currency
+                // Missing means no rates at all, also after an earlier request of this currency failed.
+                if (history.isEmpty() && currency !in state.value.rates) ratesMissing += currency else ratesMissing -= currency
                 state.update {
                     it.copy(
                         rates = if (history.isEmpty()) it.rates else it.rates + (currency to history),

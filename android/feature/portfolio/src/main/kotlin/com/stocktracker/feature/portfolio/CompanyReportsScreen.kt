@@ -98,6 +98,13 @@ internal const val LENDER_NOTE = "For banks and lenders, cash flow mostly shows 
 
 internal const val RATES_FAILED = "Old exchange rates could not be loaded. CZK and P/E need an internet connection."
 
+/** Which line about exchange rates a screen shows, if any. [peWithoutRate]: a P/E on it says "no rate". */
+internal fun ratesLine(czk: Boolean, ratesFailed: Boolean, peWithoutRate: Boolean): String? = when {
+    ratesFailed && (czk || peWithoutRate) -> RATES_FAILED
+    peWithoutRate -> "No exchange rate for some dates, so some P/E figures say \"no rate\"."
+    else -> null
+}
+
 private val DAY = DateTimeFormatter.ofPattern("d MMM yyyy", Locale.US)
 private val TIME = DateTimeFormatter.ofPattern("HH:mm", Locale.US)
 private val MONTH = DateTimeFormatter.ofPattern("MMM yyyy", Locale.US)
@@ -250,7 +257,7 @@ internal fun CompanyReportsScreen(
                     null -> if (answer == null) item(key = "status") { Note("Loading company figures…") }
                     else -> statusWarning(reports.status, reports.kept)?.let { item(key = "status") { Warning(it) } }
                 }
-                if ((reports.czk && reports.ratesFailed) || peWithoutRate) item(key = "rates") { Warning(RATES_FAILED) }
+                ratesLine(reports.czk, reports.ratesFailed, peWithoutRate)?.let { item(key = "rates") { Warning(it) } }
 
                 if (portfolioLoading) {
                     item(key = "loading") { CircularProgressIndicator() }

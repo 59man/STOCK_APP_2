@@ -366,6 +366,14 @@ class CompanyReportDetailTest {
         chart("Dec 2024 75.00B, Dec 2025 80.00B")
         shown("Revenue, whole company, CZK")
         shown("Dec 2024 · CZK")
+
+        // Without a value the currency is not what keeps a period out of the chart.
+        reports = state(
+            CompanyReport(
+                annual = mapOf("2025-12-31" to year(4e9), "2024-12-31" to year(3e9, "EUR"), "2023-12-31" to year(70e9, "EUR")),
+            ),
+        )
+        chart("Dec 2023 doubtful, Dec 2024 other currency, Dec 2025 4.00B")
     }
 
     @Test
@@ -401,11 +409,17 @@ class CompanyReportDetailTest {
         gone(RATES_FAILED)
 
         reports = reports.copy(ratesPending = false)
+        shown("No exchange rate for some dates, so some P/E figures say \"no rate\".")
+        gone(RATES_FAILED)
+
+        reports = reports.copy(ratesFailed = true)
         shown(RATES_FAILED)
+        gone("for some dates")
 
         val rates = listOf("2024-12-31" to 20.0, "2025-12-31" to 20.0)
-        reports = reports.copy(rates = mapOf("USD" to rates, "EUR" to rates))
+        reports = reports.copy(rates = mapOf("USD" to rates, "EUR" to rates), ratesFailed = false)
         gone(RATES_FAILED)
+        gone("for some dates")
     }
 
     @Test

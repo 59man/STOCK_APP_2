@@ -84,8 +84,10 @@ class CompanyReportsViewModelTest {
             quotes,
             { currency ->
                 ratesAsked += currency
+                // Read before the wait, so a held request keeps the answer it started with.
+                val answer = if (currency == "CHF") emptyList() else rate
                 rateHold?.await()
-                if (currency == "CHF") emptyList() else rate
+                answer
             },
             { ticker, oldestEnd -> pricesAsked += ticker; prices(oldestEnd) },
         )
@@ -243,12 +245,12 @@ class CompanyReportsViewModelTest {
 
         val first = rate
         rateHold = CompletableDeferred()
+        rate = listOf("2026-12-23" to 24.0)
         viewModel.close()
         viewModel.open()
         waitFor("asked on opening") { ratesAsked.size == 2 }
         assertFalse("nothing on screen waits for it", state.ratesPending)
         assertEquals(first, state.rates["USD"])
-        rate = listOf("2026-12-23" to 24.0)
         rateHold!!.complete(Unit)
         waitFor("the newer rate") { state.rates["USD"] == rate }
 
@@ -257,6 +259,23 @@ class CompanyReportsViewModelTest {
         waitFor("asked on Refresh") { ratesAsked.size == 3 }
         settle()
         assertEquals(listOf("2026-12-23" to 24.0), state.rates["USD"])
+        assertFalse(state.ratesFailed)
+    }
+
+    @Test
+    fun `a rate that arrives after a failed request is no longer missing`() {
+        rate = emptyList()
+        rateHold = CompletableDeferred()
+        openAndLoad()
+        waitFor("asked") { ratesAsked.size == 1 }
+        viewModel.refresh()
+        waitFor("read again") { api.gets == 2 && !state.refreshing }
+        rateHold!!.complete(Unit)
+        waitFor("failed") { state.ratesFailed }
+
+        rate = listOf("2025-12-31" to 23.0)
+        quotes.value = mapOf("AAA.XX" to Quote("AAA.XX", 1.0, 0.0, 0.0, "USD", "Invented", "2026-12-23"))
+        waitFor("rate") { "USD" in state.rates }
         assertFalse(state.ratesFailed)
     }
 

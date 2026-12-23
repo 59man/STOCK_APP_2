@@ -240,11 +240,17 @@ class CompanyReportsScreenTest {
         assertGone(RATES_FAILED)
 
         reports = reports.copy(ratesPending = false)
+        assertShown("No exchange rate for some dates, so some P/E figures say \"no rate\".")
+        assertGone(RATES_FAILED)
+
+        reports = reports.copy(ratesFailed = true)
         assertShown(RATES_FAILED)
+        assertGone("for some dates")
 
         val rates = listOf("2024-01-01" to 20.0, "2026-12-23" to 20.0)
-        reports = reports.copy(rates = mapOf("USD" to rates, "EUR" to rates))
+        reports = reports.copy(rates = mapOf("USD" to rates, "EUR" to rates), ratesFailed = false)
         assertGone(RATES_FAILED)
+        assertGone("for some dates")
     }
 
     @Test

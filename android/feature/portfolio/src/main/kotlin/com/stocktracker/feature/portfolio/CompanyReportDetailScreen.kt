@@ -272,7 +272,7 @@ private fun FiguresPart(
     // A period without a currency holds only a share count.
     val periods = (if (kind == PeriodKind.ANNUAL) figures.annual else figures.quarterly).filter { it.currency != null }
     val peWithoutRate = !ratesPending && periods.any { it.cells.getValue(FigureId.PE).gap == Gap.NO_RATE }
-    if ((czk && ratesFailed) || peWithoutRate) Warning(RATES_FAILED)
+    ratesLine(czk, ratesFailed, peWithoutRate)?.let { Warning(it) }
 
     FlowRow {
         ToggleChip("Year", kind == PeriodKind.ANNUAL) { kind = PeriodKind.ANNUAL }
@@ -309,8 +309,9 @@ private fun FiguresPart(
             val gapTexts = slots.map {
                 if (it.label.isEmpty()) return@map ""
                 val period = inOrder.next()
-                if (otherCurrency(period)) "other currency"
-                else gapText(period.cells.getValue(figure), ratesPending, pricesPending)
+                val cell = period.cells.getValue(figure)
+                if (otherCurrency(period) && cell.value != null) "other currency"
+                else gapText(cell, ratesPending, pricesPending)
             }
             BarChart(
                 gapTexts = gapTexts,
