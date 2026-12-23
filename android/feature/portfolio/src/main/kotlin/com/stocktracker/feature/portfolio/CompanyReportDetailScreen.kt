@@ -54,7 +54,6 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInParent
-import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.UriHandler
@@ -501,7 +500,6 @@ private fun NewsPart(
     onSave: (String) -> Unit,
 ) {
     val uris = LocalUriHandler.current
-    val focus = LocalFocusManager.current
     // Null until the first keystroke: the field follows the answer until then, and nothing overwrites it after.
     var typed by rememberSaveable { mutableStateOf<String?>(null) }
     val shown = typed ?: address
@@ -561,8 +559,9 @@ private fun NewsPart(
         ),
         keyboardActions = KeyboardActions(onDone = {
             submit()
-            // Closes the keyboard, which would cover Save and the reason of a refusal.
-            focus.clearFocus()
+            // Closes the keyboard, which would cover Save and the reason of a refusal. The field keeps the focus:
+            // cleared on the down of a real Enter key, it lands on the Back arrow and the key's up presses that.
+            defaultKeyboardAction(ImeAction.Done)
         }),
         modifier = Modifier.fillMaxWidth(),
     )

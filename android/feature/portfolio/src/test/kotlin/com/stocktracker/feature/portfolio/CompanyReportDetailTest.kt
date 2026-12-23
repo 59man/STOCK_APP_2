@@ -10,13 +10,17 @@ import androidx.compose.ui.test.assertIsNotDisplayed
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.pressKey
+import androidx.test.platform.app.InstrumentationRegistry
 import androidx.compose.ui.platform.UriHandler
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsFocused
-import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextContains
@@ -435,16 +439,30 @@ class CompanyReportDetailTest {
     }
 
     @Test
-    fun `the done key saves and leaves the field`() {
+    fun `the done key saves`() {
         show()
         val field = composeTestRule.onNode(hasSetTextAction())
         field.performScrollTo().performTextReplacement("https://news.test")
-        field.assertIsFocused()
 
         field.performImeAction()
 
         assertEquals(listOf("AAA.XX" to "https://news.test"), saved)
-        field.assertIsNotFocused()
+    }
+
+    @OptIn(ExperimentalTestApi::class)
+    @Test
+    fun `Enter on a real keyboard saves once and stays on the screen`() {
+        show()
+        // A real keyboard means no touch mode, where focus that leaves the field lands on the Back arrow.
+        InstrumentationRegistry.getInstrumentation().setInTouchMode(false)
+        val field = composeTestRule.onNode(hasSetTextAction())
+        field.performScrollTo().performClick().performTextReplacement("https://news.test")
+
+        field.performKeyInput { pressKey(Key.Enter) }
+
+        assertEquals(listOf("AAA.XX" to "https://news.test"), saved)
+        assertEquals(0, backs)
+        field.assertIsFocused()
     }
 
     @Test
