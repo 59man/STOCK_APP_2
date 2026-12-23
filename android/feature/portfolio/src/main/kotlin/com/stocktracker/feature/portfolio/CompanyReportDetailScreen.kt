@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -50,8 +51,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInParent
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.UriHandler
@@ -333,6 +336,21 @@ private fun FiguresPart(
 }
 
 /**
+ * A bar along the bottom that says where [scroll] stands and that there is more; none when all fits.
+ * It goes before the scrolling modifier, or on a box as wide as what scrolls.
+ */
+private fun Modifier.scrollBar(scroll: ScrollState, color: Color): Modifier = drawWithContent {
+    drawContent()
+    if (scroll.maxValue > 0 && scroll.maxValue != Int.MAX_VALUE) {
+        val all = size.width + scroll.maxValue
+        val height = 3.dp.toPx()
+        val top = size.height - height
+        drawRect(color.copy(alpha = 0.2f), Offset(0f, top), Size(size.width, height))
+        drawRect(color, Offset(size.width * scroll.value / all, top), Size(size.width * size.width / all, height))
+    }
+}
+
+/**
  * One row that scrolls sideways, with a bar under it that says it goes on. A screen that comes back,
  * for example after the phone was turned, scrolls to the chosen figure.
  */
@@ -343,25 +361,12 @@ private fun FigureChips(chosen: FigureId, onPick: (FigureId) -> Unit) {
     var placed by remember { mutableStateOf(false) }
     // Leaves a bit of the chip before it in sight.
     val before = with(LocalDensity.current) { 32.dp.roundToPx() }
-    val barColor = MaterialTheme.colorScheme.onSurfaceVariant
 
+    val barColor = MaterialTheme.colorScheme.onSurfaceVariant
     Row(
         Modifier
             .fillMaxWidth()
-            .drawWithContent {
-                drawContent()
-                if (scroll.maxValue > 0) {
-                    val all = size.width + scroll.maxValue
-                    val height = 3.dp.toPx()
-                    val top = size.height - height
-                    drawRect(barColor.copy(alpha = 0.2f), Offset(0f, top), Size(size.width, height))
-                    drawRect(
-                        barColor,
-                        Offset(size.width * scroll.value / all, top),
-                        Size(size.width * size.width / all, height),
-                    )
-                }
-            }
+            .scrollBar(scroll, barColor)
             .horizontalScroll(scroll)
             .padding(bottom = Spacing.sm),
     ) {
@@ -399,8 +404,11 @@ private fun FigureTable(
     val scale = LocalDensity.current.fontScale
     val nameWidth = minOf(104.dp * scale, 128.dp)
     val periodWidth = 96.dp * scale.coerceAtMost(1.5f)
+    // Group lines and explanations end where the last column does. Summed in pixels, as the columns are laid out.
+    val tableWidth = with(LocalDensity.current) { (nameWidth.roundToPx() + periodWidth.roundToPx() * periods.size).toDp() }
+    val barColor = MaterialTheme.colorScheme.onSurfaceVariant
 
-    Column {
+    Column(Modifier.widthIn(max = tableWidth)) {
         TableRow(scroll, nameWidth, ReportGroup.RESULTS, name = null) {
             periods.forEach { period ->
                 TableCell(periodWidth, ReportGroup.RESULTS) {
@@ -423,7 +431,7 @@ private fun FigureTable(
                     marked = figure.id == FigureId.OPERATING_CASH_FLOW && lender,
                     name = {
                         if (figure.id == FigureId.OPERATING_CASH_FLOW && lender) {
-                            ReportNote("${figure.name} ⓘ", LENDER_NOTE, contentAlignment = Alignment.CenterStart)
+                            ReportNote("ⓘ", LENDER_NOTE, contentAlignment = Alignment.CenterStart, name = figure.name)
                         } else {
                             Text(figure.name, style = MaterialTheme.typography.labelMedium)
                         }
@@ -444,6 +452,7 @@ private fun FigureTable(
                 }
             }
         }
+        Box(Modifier.padding(start = nameWidth).fillMaxWidth().height(6.dp).scrollBar(scroll, barColor))
     }
 }
 
@@ -492,6 +501,7 @@ private fun NewsPart(
     onSave: (String) -> Unit,
 ) {
     val uris = LocalUriHandler.current
+    val focus = LocalFocusManager.current
     // Null until the first keystroke: the field follows the answer until then, and nothing overwrites it after.
     var typed by rememberSaveable { mutableStateOf<String?>(null) }
     val shown = typed ?: address
@@ -549,7 +559,11 @@ private fun NewsPart(
             autoCorrectEnabled = false,
             imeAction = ImeAction.Done,
         ),
-        keyboardActions = KeyboardActions(onDone = { submit() }),
+        keyboardActions = KeyboardActions(onDone = {
+            submit()
+            // Closes the keyboard, which would cover Save and the reason of a refusal.
+            focus.clearFocus()
+        }),
         modifier = Modifier.fillMaxWidth(),
     )
     save.reason?.let { Warning(it) }

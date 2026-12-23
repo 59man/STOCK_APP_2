@@ -13,7 +13,6 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -70,18 +69,16 @@ class CompanyReportsRepository(
         }
     }
 
-    /** Asks the server for a run, then follows it. */
-    fun refresh(): Flow<ReportsStatus> = flow {
-        if (serverUrl().isBlank()) return@flow emit(ReportsStatus.NO_SERVER)
-        val asked = try {
+    /** Asks the server for a run. After an OK the caller follows, to read what the run finds. */
+    suspend fun requestRun(): ReportsStatus {
+        if (serverUrl().isBlank()) return ReportsStatus.NO_SERVER
+        return try {
             statusOf(api.refresh())
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             ReportsStatus.UNREACHABLE
         }
-        if (asked != ReportsStatus.OK) return@flow emit(asked)
-        emitAll(follow())
     }
 
     /** Null when saved, else the reason. After a null the caller follows, to read the new headlines. */

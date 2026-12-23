@@ -63,6 +63,9 @@ class CompanyReportsViewModel internal constructor(
 
     private var following: Job? = null
 
+    /** The user's Refresh on its way to the server. Not part of [following]: leaving the screen must not drop it. */
+    private var asking = false
+
     // A count, because the detail screen opens before the overview it covers closes.
     private var watchers = 0
 
@@ -81,7 +84,7 @@ class CompanyReportsViewModel internal constructor(
     fun open() {
         watchers++
         ratesMissing.clear()
-        state.update { it.copy(ratesFailed = false, refreshing = false) }
+        state.update { it.copy(ratesFailed = false, refreshing = asking) }
         replaceFollowing {
             val kept = repository.kept()
             val follow = unread || repository.isStale(kept) || kept?.answer?.running == true
@@ -95,13 +98,27 @@ class CompanyReportsViewModel internal constructor(
     fun close() {
         if (--watchers > 0) return
         following?.cancel()
-        state.update { it.copy(refreshing = false) }
+        state.update { it.copy(refreshing = asking) }
     }
 
     fun refresh() {
-        unread = true
-        state.update { it.copy(refreshing = true) }
-        replaceFollowing { repository.refresh().show() }
+        if (asking) return
+        asking = true
+        following?.cancel()
+        // A tap asks again for what could not be loaded, for example while the phone was offline.
+        ratesMissing.clear()
+        state.update { it.copy(refreshing = true, ratesFailed = false) }
+        loadRates()
+        viewModelScope.launch {
+            val asked = repository.requestRun()
+            asking = false
+            unread = true
+            when {
+                asked != ReportsStatus.OK -> state.update { it.copy(status = asked, refreshing = false) }
+                watchers > 0 -> replaceFollowing { repository.follow().show() }
+                else -> state.update { it.copy(refreshing = false) }
+            }
+        }
     }
 
     fun setView(view: ReportView) = state.update { it.copy(view = view) }
@@ -162,7 +179,7 @@ class CompanyReportsViewModel internal constructor(
     private suspend fun Flow<ReportsStatus>.show() = collect { status ->
         unread = status != ReportsStatus.OK
         val kept = if (status == ReportsStatus.OK) repository.kept() else state.value.kept
-        state.update { it.copy(kept = kept, status = status, refreshing = false) }
+        state.update { it.copy(kept = kept, status = status, refreshing = asking) }
         loadRates()
     }
 

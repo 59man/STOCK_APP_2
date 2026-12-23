@@ -37,6 +37,7 @@ class CompanyReportsViewModelTest {
         var gets = 0
         var refreshes = 0
         var saves = 0
+        var answeredRefreshes = 0
         var hold: CompletableDeferred<Unit>? = null
 
         private fun reply(body: String): Response<ResponseBody> {
@@ -54,6 +55,7 @@ class CompanyReportsViewModelTest {
         override suspend fun refresh(): Response<ResponseBody> {
             refreshes++
             hold?.await()
+            answeredRefreshes++
             return reply("""{"running":true}""")
         }
 
@@ -178,19 +180,52 @@ class CompanyReportsViewModelTest {
     }
 
     @Test
-    fun `a refresh that was cut off is followed on the next open`() {
+    fun `a tapped refresh reaches the server after the screen is left, and is read on the next open`() {
         openAndLoad()
-        // Held, or the whole refresh can finish inside refresh() when the IO thread is quicker than this one.
         api.hold = CompletableDeferred()
         viewModel.refresh()
         viewModel.close()
-        assertFalse(state.refreshing)
-        settle()
-        assertEquals("nothing was read after the cut", 1, api.gets)
+        api.hold!!.complete(Unit)
+        waitFor("the answer to the request") { !state.refreshing }
+        assertEquals(1, api.answeredRefreshes)
+        assertEquals("nothing is read while no screen is open", 1, api.gets)
 
         viewModel.open()
 
         waitFor("a new read") { api.gets == 2 }
+    }
+
+    @Test
+    fun `a screen that is turned during a refresh neither cancels it nor asks twice`() {
+        openAndLoad()
+        api.hold = CompletableDeferred()
+        viewModel.refresh()
+        viewModel.close()
+        viewModel.open()
+        settle()
+        assertTrue("still on its way", state.refreshing)
+        viewModel.refresh()
+        settle()
+        assertEquals(1, api.refreshes)
+        val gets = api.gets
+
+        api.hold!!.complete(Unit)
+
+        waitFor("the read") { api.gets > gets && !state.refreshing }
+        assertEquals(1, api.answeredRefreshes)
+    }
+
+    @Test
+    fun `refresh asks again for a rate that was missing`() {
+        rate = emptyList()
+        openAndLoad()
+        waitFor("rate failed") { state.ratesFailed }
+
+        rate = listOf("2025-12-31" to 23.0)
+        viewModel.refresh()
+
+        waitFor("rate") { "USD" in state.rates }
+        assertFalse(state.ratesFailed)
     }
 
     @Test

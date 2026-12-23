@@ -112,7 +112,7 @@ class CompanyReportsRepositoryTest {
         val repository = repository()
 
         assertEquals(listOf(ReportsStatus.NO_SERVER), repository.follow().toList())
-        assertEquals(listOf(ReportsStatus.NO_SERVER), repository.refresh().toList())
+        assertEquals(ReportsStatus.NO_SERVER, repository.requestRun())
         assertEquals(
             "Set your server address in Settings to see company reports.",
             repository.saveNewsSource("AAA.XX", ""),
@@ -176,7 +176,7 @@ class CompanyReportsRepositoryTest {
 
         val calls = listOf<suspend () -> Any?>(
             { repository.follow().toList() },
-            { repository.refresh().toList() },
+            { repository.requestRun() },
             { repository.saveNewsSource("AAA.XX", "") },
         )
         for (call in calls) {
@@ -186,11 +186,13 @@ class CompanyReportsRepositoryTest {
     }
 
     @Test
-    fun `refresh keeps asking until the run ends`() = runTest {
+    fun `an asked run is followed until it ends`() = runTest {
         val runs = ArrayDeque(listOf(true, true, false))
         api.onGet = { answer(running = runs.removeFirst()) }
 
-        val statuses = repository().refresh().toList()
+        val repository = repository()
+        assertEquals(ReportsStatus.OK, repository.requestRun())
+        val statuses = repository.follow().toList()
 
         assertEquals(List(3) { ReportsStatus.OK }, statuses)
         assertEquals(1, api.refreshes)
@@ -210,15 +212,15 @@ class CompanyReportsRepositoryTest {
     }
 
     @Test
-    fun `refresh stops at the first failure`() = runTest {
+    fun `following stops at the first failure, and a refused run says why`() = runTest {
         val replies = ArrayDeque(listOf(answer(running = true), reply(500, "{}")))
         api.onGet = { replies.removeFirst() }
-        assertEquals(listOf(ReportsStatus.OK, ReportsStatus.UNREACHABLE), repository().refresh().toList())
+        assertEquals(listOf(ReportsStatus.OK, ReportsStatus.UNREACHABLE), repository().follow().toList())
         assertEquals(2, api.gets)
 
         api.onRefresh = { reply(401, "{}") }
-        assertEquals(listOf(ReportsStatus.KEY_REFUSED), repository().refresh().toList())
-        assertEquals("a refused run is not followed by a read", 2, api.gets)
+        assertEquals(ReportsStatus.KEY_REFUSED, repository().requestRun())
+        assertEquals("asking reads nothing", 2, api.gets)
     }
 
     @Test

@@ -109,6 +109,20 @@ class CompanyReportsScreenTest {
     private fun assertGone(text: String) = composeTestRule.onNodeWithText(text, substring = true).assertDoesNotExist()
 
     @Test
+    fun `refresh renews the quotes as well`() {
+        val actions = mutableListOf<PortfolioListAction>()
+        var refreshed = 0
+        composeTestRule.setContent {
+            WithoutImageRequests {
+                CompanyReportsScreen(portfolio, reports, onAction = { actions += it }, onRefresh = { refreshed++ })
+            }
+        }
+        composeTestRule.onNodeWithText("Refresh").performClick()
+        assertEquals(1, refreshed)
+        assertEquals(listOf<PortfolioListAction>(PortfolioListAction.Refresh), actions)
+    }
+
+    @Test
     fun `each server state has its own words`() {
         reports = CompanyReportsUiState(status = ReportsStatus.NO_SERVER)
         show()

@@ -44,9 +44,12 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -205,7 +208,14 @@ internal fun CompanyReportsScreen(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.align(Alignment.CenterVertically),
                             )
-                            TextButton(onClick = onRefresh, enabled = !reports.running) { Text("Refresh") }
+                            TextButton(
+                                onClick = {
+                                    onRefresh()
+                                    // The quotes behind P/E too; a tap is not held back by the resume interval.
+                                    onAction(PortfolioListAction.Refresh)
+                                },
+                                enabled = !reports.running,
+                            ) { Text("Refresh") }
                         }
                     }
                 }
@@ -442,6 +452,8 @@ internal fun ReportNote(
     note: String,
     modifier: Modifier = Modifier,
     contentAlignment: Alignment = Alignment.TopStart,
+    /** A row's name in front of the mark. It looks like any name, and the whole stays the touch target. */
+    name: String? = null,
 ) {
     val open = LocalOpenNote.current
     val own = remember(mark, note) { Any() }
@@ -452,11 +464,15 @@ internal fun ReportNote(
             .clickable { open.shown = if (open.shown?.first === own) null else own to note },
         contentAlignment = contentAlignment,
     ) {
+        val marked = SpanStyle(color = MaterialTheme.colorScheme.onSurfaceVariant, textDecoration = TextDecoration.Underline)
         Text(
-            mark,
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            textDecoration = TextDecoration.Underline,
+            buildAnnotatedString {
+                if (name != null) append("$name ")
+                withStyle(marked) { append(mark) }
+            },
+            // Large text on two lines is taller than the target and must not touch the cell's borders.
+            modifier = if (name != null) Modifier.padding(vertical = 6.dp) else Modifier,
+            style = if (name != null) MaterialTheme.typography.labelMedium else MaterialTheme.typography.bodyMedium,
         )
     }
 }

@@ -15,6 +15,9 @@ import androidx.compose.ui.platform.UriHandler
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.assertIsNotFocused
+import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
@@ -429,5 +432,28 @@ class CompanyReportDetailTest {
         shown(words)
         composeTestRule.onNodeWithContentDescription("Back").performClick()
         assertEquals(1, backs)
+    }
+
+    @Test
+    fun `the done key saves and leaves the field`() {
+        show()
+        val field = composeTestRule.onNode(hasSetTextAction())
+        field.performScrollTo().performTextReplacement("https://news.test")
+        field.assertIsFocused()
+
+        field.performImeAction()
+
+        assertEquals(listOf("AAA.XX" to "https://news.test"), saved)
+        field.assertIsNotFocused()
+    }
+
+    @Test
+    @Config(qualifiers = "w891dp-h2000dp")
+    fun `an explanation ends where the table ends`() {
+        show()
+        composeTestRule.onNodeWithText("Operating cash flow ⓘ").performClick()
+        val note = composeTestRule.onNodeWithText(LENDER_NOTE).getUnclippedBoundsInRoot()
+        // Two periods of 96 dp beside names of 104 dp, and the screen's padding.
+        assert(note.right <= 16.dp + 104.dp + 96.dp * 2) { "the note ends at ${note.right}" }
     }
 }
