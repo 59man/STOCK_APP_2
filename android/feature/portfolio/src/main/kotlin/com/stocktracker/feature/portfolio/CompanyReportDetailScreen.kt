@@ -47,6 +47,11 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.UriHandler
@@ -138,6 +143,7 @@ fun CompanyReportDetailRoute(
         onCzk = viewModel::setCzk,
         onLoadPrices = viewModel::loadPrices,
         onSaveNewsSource = viewModel::saveNewsSource,
+        onClearNewsReason = viewModel::clearNewsReason,
         onBack = onBack,
         priceChart = { symbol, currency ->
             // Both the same, so the chart shows the prices in the currency they are in.
@@ -157,7 +163,8 @@ internal fun CompanyReportDetailScreen(
     onView: (ReportView) -> Unit = {},
     onCzk: (Boolean) -> Unit = {},
     onLoadPrices: (ticker: String, oldestEnd: String?) -> Unit = { _, _ -> },
-    onSaveNewsSource: suspend (ticker: String, address: String) -> String? = { _, _ -> null },
+    onSaveNewsSource: (ticker: String, address: String) -> Unit = { _, _ -> },
+    onClearNewsReason: (ticker: String) -> Unit = {},
     onBack: () -> Unit = {},
 ) {
     val key = ticker.trim().uppercase()
@@ -165,6 +172,13 @@ internal fun CompanyReportDetailScreen(
     val row = portfolio.rows.firstOrNull { it.type == PositionType.STOCK && it.ticker.trim().uppercase() == key }
     val report = answer?.companies?.get(key)?.takeIf { it.hasFigures }
     val loading = portfolio.isLoading || portfolio.isSwitchingPortfolio
+
+    // A refused address is old news when the company is opened anew; turning the phone is not that.
+    var opened by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        if (!opened) onClearNewsReason(key)
+        opened = true
+    }
 
     Scaffold(
         topBar = {
@@ -226,6 +240,8 @@ internal fun CompanyReportDetailScreen(
                         news = answer.news[key],
                         address = answer.newsSources[key].orEmpty(),
                         serverAnswers = reports.status == null || reports.status == ReportsStatus.OK,
+                        save = reports.newsSaves[key] ?: NewsSave(),
+                        onEdit = { onClearNewsReason(key) },
                         onSave = { onSaveNewsSource(key, it) },
                     )
                 }
@@ -254,9 +270,7 @@ private fun FiguresPart(
         ToggleChip("Year", kind == PeriodKind.ANNUAL) { kind = PeriodKind.ANNUAL }
         ToggleChip("Quarter", kind == PeriodKind.QUARTERLY) { kind = PeriodKind.QUARTERLY }
     }
-    FlowRow {
-        DETAIL_FIGURES.forEach { ToggleChip(it.name, figure == it.id) { figure = it.id } }
-    }
+    FigureChips(figure) { figure = it }
 
     // A period without a currency holds only a share count.
     val periods = (if (kind == PeriodKind.ANNUAL) figures.annual else figures.quarterly).filter { it.currency != null }
@@ -319,6 +333,56 @@ private fun FiguresPart(
 }
 
 /**
+ * One row that scrolls sideways, with a bar under it that says it goes on. A screen that comes back,
+ * for example after the phone was turned, scrolls to the chosen figure.
+ */
+@Composable
+private fun FigureChips(chosen: FigureId, onPick: (FigureId) -> Unit) {
+    val scroll = rememberScrollState()
+    val scope = rememberCoroutineScope()
+    var placed by remember { mutableStateOf(false) }
+    // Leaves a bit of the chip before it in sight.
+    val before = with(LocalDensity.current) { 32.dp.roundToPx() }
+    val barColor = MaterialTheme.colorScheme.onSurfaceVariant
+
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .drawWithContent {
+                drawContent()
+                if (scroll.maxValue > 0) {
+                    val all = size.width + scroll.maxValue
+                    val height = 3.dp.toPx()
+                    val top = size.height - height
+                    drawRect(barColor.copy(alpha = 0.2f), Offset(0f, top), Size(size.width, height))
+                    drawRect(
+                        barColor,
+                        Offset(size.width * scroll.value / all, top),
+                        Size(size.width * size.width / all, height),
+                    )
+                }
+            }
+            .horizontalScroll(scroll)
+            .padding(bottom = Spacing.sm),
+    ) {
+        DETAIL_FIGURES.forEach { figure ->
+            val active = figure.id == chosen
+            ToggleChip(
+                figure.name,
+                active,
+                Modifier.onGloballyPositioned {
+                    if (active && !placed) {
+                        placed = true
+                        val start = it.positionInParent().x.toInt()
+                        scope.launch { scroll.scrollTo(start - before) }
+                    }
+                },
+            ) { onPick(figure.id) }
+        }
+    }
+}
+
+/**
  * Figures as rows, periods as columns. Every row scrolls its periods with one shared state, so they
  * move together while the names stay, and a row is as tall as its tallest cell on both sides.
  */
@@ -356,18 +420,24 @@ private fun FigureTable(
             ReportNotes(figure.group) {
                 TableRow(
                     scroll, nameWidth, figure.group,
+                    marked = figure.id == FigureId.OPERATING_CASH_FLOW && lender,
                     name = {
-                        Text(figure.name, style = MaterialTheme.typography.labelMedium)
-                        if (figure.id == FigureId.OPERATING_CASH_FLOW && lender) ReportNote("ⓘ", LENDER_NOTE)
+                        if (figure.id == FigureId.OPERATING_CASH_FLOW && lender) {
+                            ReportNote("${figure.name} ⓘ", LENDER_NOTE, contentAlignment = Alignment.CenterStart)
+                        } else {
+                            Text(figure.name, style = MaterialTheme.typography.labelMedium)
+                        }
                     },
                 ) {
                     periods.forEach { period ->
-                        TableCell(periodWidth, figure.group) {
+                        val cell = period.cells.getValue(figure.id)
+                        TableCell(periodWidth, figure.group, marked = cell.gap == Gap.DOUBTFUL || cell.gap == Gap.SPLIT) {
                             ReportCellText(
-                                period.cells.getValue(figure.id), figure.id,
+                                cell, figure.id,
                                 currency = period.currency,
                                 ratesPending = ratesPending,
                                 pricePending = pricesPending,
+                                noteAlignment = Alignment.CenterStart,
                             )
                         }
                     }
@@ -383,23 +453,26 @@ private fun TableRow(
     nameWidth: Dp,
     group: ReportGroup,
     name: (@Composable () -> Unit)?,
+    marked: Boolean = false,
     cells: @Composable () -> Unit,
 ) {
     Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min)) {
-        TableCell(nameWidth, group) { name?.invoke() }
+        TableCell(nameWidth, group, marked) { name?.invoke() }
         Row(Modifier.weight(1f).fillMaxHeight().horizontalScroll(scroll)) { cells() }
     }
 }
 
+/** A [marked] cell holds a 48 dp touch target, which is padding enough. */
 @Composable
-private fun TableCell(width: Dp, group: ReportGroup, content: @Composable () -> Unit) {
-    Column(
+private fun TableCell(width: Dp, group: ReportGroup, marked: Boolean = false, content: @Composable () -> Unit) {
+    Box(
         Modifier
             .width(width)
             .fillMaxHeight()
             .background(group.color.copy(alpha = CELL_TINT))
             .border(1.dp, group.color.copy(alpha = 0.6f))
-            .padding(horizontal = Spacing.xs, vertical = Spacing.xs),
+            .padding(horizontal = Spacing.xs, vertical = if (marked) 0.dp else 6.dp),
+        contentAlignment = Alignment.CenterStart,
     ) { content() }
 }
 
@@ -414,24 +487,18 @@ private fun NewsPart(
     news: CompanyNews?,
     address: String,
     serverAnswers: Boolean,
-    onSave: suspend (String) -> String?,
+    save: NewsSave,
+    onEdit: () -> Unit,
+    onSave: (String) -> Unit,
 ) {
     val uris = LocalUriHandler.current
-    // Filled once, so an answer that arrives later does not overwrite what is being typed.
-    var typed by rememberSaveable { mutableStateOf(address) }
-    var reason by remember { mutableStateOf<String?>(null) }
-    var saving by remember { mutableStateOf(false) }
-    val scope = rememberCoroutineScope()
-    val canSave = !saving && serverAnswers
+    // Null until the first keystroke: the field follows the answer until then, and nothing overwrites it after.
+    var typed by rememberSaveable { mutableStateOf<String?>(null) }
+    val shown = typed ?: address
+    val canSave = !save.saving && serverAnswers
 
-    fun save() {
-        if (!canSave) return
-        saving = true
-        reason = null
-        scope.launch {
-            reason = onSave(typed.trim())
-            saving = false
-        }
+    fun submit() {
+        if (canSave) onSave(shown.trim())
     }
 
     Heading("News")
@@ -469,8 +536,11 @@ private fun NewsPart(
         }
     }
     OutlinedTextField(
-        value = typed,
-        onValueChange = { typed = it },
+        value = shown,
+        onValueChange = {
+            typed = it
+            onEdit()
+        },
         label = { Text("News page address") },
         singleLine = true,
         keyboardOptions = KeyboardOptions(
@@ -479,10 +549,10 @@ private fun NewsPart(
             autoCorrectEnabled = false,
             imeAction = ImeAction.Done,
         ),
-        keyboardActions = KeyboardActions(onDone = { save() }),
+        keyboardActions = KeyboardActions(onDone = { submit() }),
         modifier = Modifier.fillMaxWidth(),
     )
-    reason?.let { Warning(it) }
+    save.reason?.let { Warning(it) }
     if (!serverAnswers) Footnote("The address can be saved once the server answers.")
-    Button(onClick = ::save, enabled = canSave) { Text("Save") }
+    Button(onClick = ::submit, enabled = canSave) { Text("Save") }
 }

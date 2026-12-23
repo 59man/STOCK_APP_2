@@ -22,6 +22,9 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
+/** One company's news address on its way to the server, or why the last one was not saved. */
+data class NewsSave(val saving: Boolean = false, val reason: String? = null)
+
 data class CompanyReportsUiState(
     val kept: KeptReports? = null,
     val status: ReportsStatus? = null, // null while loading
@@ -32,6 +35,7 @@ data class CompanyReportsUiState(
     val ratesFailed: Boolean = false,
     val prices: Map<String, TickerHistoryResult> = emptyMap(),
     val ratesPending: Boolean = false,
+    val newsSaves: Map<String, NewsSave> = emptyMap(),
 ) {
     /** A run that was being watched when the connection was lost does not count. */
     val running: Boolean
@@ -128,15 +132,27 @@ class CompanyReportsViewModel internal constructor(
         }
     }
 
-    /** Null when saved, else the reason. */
-    suspend fun saveNewsSource(ticker: String, address: String): String? {
-        val reason = repository.saveNewsSource(ticker, address)
-        if (reason == null) {
-            unread = true
-            if (watchers > 0) replaceFollowing { repository.follow().show() }
+    /** Runs here and not in the screen, so turning the phone or going back does not cancel it. */
+    fun saveNewsSource(ticker: String, address: String) {
+        if (state.value.newsSaves[ticker]?.saving == true) return
+        setNewsSave(ticker, NewsSave(saving = true))
+        viewModelScope.launch {
+            val reason = repository.saveNewsSource(ticker, address)
+            setNewsSave(ticker, NewsSave(reason = reason))
+            if (reason == null) {
+                unread = true
+                if (watchers > 0) replaceFollowing { repository.follow().show() }
+            }
         }
-        return reason
     }
+
+    fun clearNewsReason(ticker: String) {
+        val save = state.value.newsSaves[ticker] ?: return
+        setNewsSave(ticker, save.copy(reason = null))
+    }
+
+    private fun setNewsSave(ticker: String, save: NewsSave) =
+        state.update { it.copy(newsSaves = it.newsSaves + (ticker to save)) }
 
     private fun replaceFollowing(block: suspend () -> Unit) {
         following?.cancel()

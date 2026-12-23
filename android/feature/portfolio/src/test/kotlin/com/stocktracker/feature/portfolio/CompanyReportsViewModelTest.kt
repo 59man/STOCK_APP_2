@@ -36,6 +36,8 @@ class CompanyReportsViewModelTest {
         var failure: IOException? = null
         var gets = 0
         var refreshes = 0
+        var saves = 0
+        var hold: CompletableDeferred<Unit>? = null
 
         private fun reply(body: String): Response<ResponseBody> {
             failure?.let { throw it }
@@ -54,7 +56,11 @@ class CompanyReportsViewModelTest {
             return reply("""{"running":true}""")
         }
 
-        override suspend fun setNewsSource(body: NewsSourceBody) = reply("""{"ok":true}""")
+        override suspend fun setNewsSource(body: NewsSourceBody): Response<ResponseBody> {
+            saves++
+            hold?.await()
+            return reply("""{"ok":true}""")
+        }
     }
 
     private val api = FakeApi()
@@ -250,19 +256,67 @@ class CompanyReportsViewModelTest {
         assertNull(state.kept)
     }
 
+    private fun save() = viewModel.saveNewsSource("AAA.XX", "https://example.test/news")
+    private val newsSave get() = state.newsSaves["AAA.XX"]
+
     @Test
     fun `a saved news address is followed, a refused one is not`() {
         openAndLoad()
-        var reason: String?
         api.failure = IOException("offline")
-        kotlinx.coroutines.runBlocking { reason = viewModel.saveNewsSource("AAA.XX", "https://example.test/news") }
-        assertEquals("Could not reach the server.", reason)
+        save()
+        waitFor("the reason") { newsSave?.saving == false }
+        assertEquals("Could not reach the server.", newsSave?.reason)
         assertEquals(1, api.gets)
 
         api.failure = null
-        kotlinx.coroutines.runBlocking { reason = viewModel.saveNewsSource("AAA.XX", "https://example.test/news") }
-        assertNull(reason)
+        save()
+        assertNull(newsSave?.reason)
         waitFor("the new headlines") { api.gets == 2 }
+        assertNull(newsSave?.reason)
+    }
+
+    @Test
+    fun `a save goes on while the screen is turned and is followed`() {
+        openAndLoad()
+        api.hold = CompletableDeferred()
+        save()
+        settle()
+        viewModel.close()
+        viewModel.open()
+        settle()
+        assertEquals(true, newsSave?.saving)
+        save() // Not sent twice.
+        settle()
+        assertEquals(1, api.saves)
+        val gets = api.gets
+
+        api.hold!!.complete(Unit)
+        waitFor("the new headlines") { api.gets > gets }
+        assertEquals(false, newsSave?.saving)
+    }
+
+    @Test
+    fun `a save that ends after the screen was left is followed on the next opening`() {
+        openAndLoad()
+        api.hold = CompletableDeferred()
+        save()
+        settle()
+        viewModel.close()
+        api.hold!!.complete(Unit)
+        waitFor("the answer") { newsSave?.saving == false }
+        assertEquals(1, api.gets)
+
+        viewModel.open()
+        waitFor("the new headlines") { api.gets == 2 }
+    }
+
+    @Test
+    fun `a reason can be dismissed`() {
+        api.failure = IOException("offline")
+        save()
+        waitFor("the reason") { newsSave?.reason != null }
+        viewModel.clearNewsReason("AAA.XX")
+        assertNull(newsSave?.reason)
     }
 
     @Test

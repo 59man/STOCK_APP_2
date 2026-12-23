@@ -437,7 +437,12 @@ internal fun ReportNotes(group: ReportGroup, row: @Composable () -> Unit) {
 
 /** A short mark that opens its explanation on a tap and closes it on the next. */
 @Composable
-internal fun ReportNote(mark: String, note: String, modifier: Modifier = Modifier) {
+internal fun ReportNote(
+    mark: String,
+    note: String,
+    modifier: Modifier = Modifier,
+    contentAlignment: Alignment = Alignment.TopStart,
+) {
     val open = LocalOpenNote.current
     val own = remember(mark, note) { Any() }
     // The explanation goes with its mark, for example when another view gives the cell a value.
@@ -445,6 +450,7 @@ internal fun ReportNote(mark: String, note: String, modifier: Modifier = Modifie
     Box(
         modifier.fillMaxWidth().heightIn(min = 48.dp)
             .clickable { open.shown = if (open.shown?.first === own) null else own to note },
+        contentAlignment = contentAlignment,
     ) {
         Text(
             mark,
@@ -474,6 +480,7 @@ internal fun ReportCellText(
     currency: String? = null,
     ratesPending: Boolean = false,
     pricePending: Boolean = false,
+    noteAlignment: Alignment = Alignment.TopStart,
 ) {
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
 
@@ -490,12 +497,12 @@ internal fun ReportCellText(
     val gap = cell.gap ?: Gap.NO_DATA
     if (isPending(cell, ratesPending, pricePending)) return Show("…", muted)
     when (gap) {
-        Gap.SPLIT -> ReportNote("split?", "share count changed, possible split", modifier)
+        Gap.SPLIT -> ReportNote("split?", "share count changed, possible split", modifier, noteAlignment)
         Gap.DOUBTFUL -> {
             val raw = cell.raw?.let {
                 " (source value, whole company: ${listOfNotNull(formatAmount(it), currency).joinToString(" ")})"
             }.orEmpty()
-            ReportNote("doubtful", "source value looks wrong$raw", modifier)
+            ReportNote("doubtful", "source value looks wrong$raw", modifier, noteAlignment)
         }
         Gap.LOSS -> Show("loss", StockTrackerColors.loss)
         Gap.NO_DATA -> Show("no data", muted)

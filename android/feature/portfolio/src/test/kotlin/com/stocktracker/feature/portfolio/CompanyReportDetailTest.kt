@@ -5,6 +5,11 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.test.assertIsNotDisplayed
+import androidx.compose.ui.test.junit4.StateRestorationTester
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.UriHandler
 import androidx.compose.ui.test.assertCountEquals
@@ -59,6 +64,7 @@ class CompanyReportDetailTest {
     private var openFails = false
     private val saved = mutableListOf<Pair<String, String>>()
     private var refusal: String? = null
+    private var cleared = 0
     private val views = mutableListOf<ReportView>()
     private val pricesAsked = mutableListOf<Pair<String, String?>>()
     private var backs = 0
@@ -82,7 +88,14 @@ class CompanyReportDetailTest {
         prices = prices?.let { mapOf("AAA.XX" to it) }.orEmpty(),
     )
 
-    private fun show() = composeTestRule.setContent {
+    private fun show() = composeTestRule.setContent { Screen() }
+
+    private fun setSave(save: NewsSave?) {
+        reports = reports.copy(newsSaves = save?.let { mapOf("AAA.XX" to it) }.orEmpty())
+    }
+
+    @Composable
+    private fun Screen() {
         val handler = object : UriHandler {
             override fun openUri(uri: String) {
                 if (openFails) throw IllegalArgumentException("no app")
@@ -98,7 +111,11 @@ class CompanyReportDetailTest {
                     onView = { views += it; reports = reports.copy(view = it) },
                     onCzk = { reports = reports.copy(czk = it) },
                     onLoadPrices = { ticker, end -> pricesAsked += ticker to end },
-                    onSaveNewsSource = { ticker, address -> saved += ticker to address; refusal },
+                    onSaveNewsSource = { ticker, address ->
+                        saved += ticker to address
+                        setSave(NewsSave(reason = refusal))
+                    },
+                    onClearNewsReason = { cleared++; setSave(reports.newsSaves[it]?.copy(reason = null)) },
                     onBack = { backs++ },
                     priceChart = { ticker, currency -> Text("chart of $ticker in $currency") },
                 )
@@ -108,7 +125,7 @@ class CompanyReportDetailTest {
 
     private fun shown(text: String) = composeTestRule.onNodeWithText(text).assertIsDisplayed()
     private fun gone(text: String) = composeTestRule.onNodeWithText(text, substring = true).assertDoesNotExist()
-    private fun chip(text: String) = composeTestRule.onNode(hasText(text) and hasClickAction())
+    private fun chip(text: String) = composeTestRule.onNode(hasText(text) and hasClickAction()).performScrollTo()
     private fun chart(description: String) = composeTestRule.onNodeWithContentDescription(description).assertExists()
 
     @Test
@@ -145,6 +162,8 @@ class CompanyReportDetailTest {
 
     @Test
     fun `all ten figures are in the table`() {
+        // With EBIT, or the company counts as a lender and its cash flow name carries a mark.
+        reports = state(CompanyReport(annual = twoYears.mapValues { it.value.copy(ebit = 1e8) }))
         show()
         shown("Dec 2025 · USD")
         shown("Dec 2024 · USD")
@@ -167,7 +186,7 @@ class CompanyReportDetailTest {
         reports = state(CompanyReport(annual = mapOf("2025-12-31" to year(70e9), "2026-12-31" to year(4e9))))
         show()
         // Without any EBIT the company counts as a lender.
-        composeTestRule.onNodeWithText("ⓘ").performClick()
+        composeTestRule.onNodeWithText("Operating cash flow ⓘ").performClick()
         shown(LENDER_NOTE)
         composeTestRule.onAllNodesWithText("doubtful")[0].performClick()
         shown("source value looks wrong (source value, whole company: 70.00B USD)")
@@ -210,6 +229,72 @@ class CompanyReportDetailTest {
         reports = state(CompanyReport(annual = twoYears), address = "https://news.test")
         composeTestRule.onNode(hasSetTextAction()).assertTextContains(" http://10.0.0.1 ")
         shown("The news page has not been checked yet.")
+
+        // The reason was about the old text.
+        composeTestRule.onNode(hasSetTextAction()).performTextReplacement("http://10.0.0.2")
+        gone("That address is not on the public internet.")
+    }
+
+    @Test
+    fun `the address field follows the answer until the first keystroke`() {
+        val restoration = StateRestorationTester(composeTestRule)
+        restoration.setContent { Screen() }
+        val field = composeTestRule.onNode(hasSetTextAction())
+        reports = state(CompanyReport(annual = twoYears), address = "https://news.test")
+        field.assertTextContains("https://news.test")
+
+        field.performTextReplacement("")
+        reports = state(CompanyReport(annual = twoYears), address = "https://other.test")
+        composeTestRule.onNodeWithText("https://other.test").assertDoesNotExist()
+
+        field.performTextReplacement("https://typed.test")
+        restoration.emulateSavedInstanceStateRestore()
+        reports = state(CompanyReport(annual = twoYears), address = "https://third.test")
+        field.assertTextContains("https://typed.test")
+    }
+
+    @Test
+    fun `an untouched field saves the address it shows`() {
+        show()
+        reports = state(CompanyReport(annual = twoYears), address = "https://news.test")
+        composeTestRule.onNodeWithText("Save").performClick()
+        assertEquals(listOf("AAA.XX" to "https://news.test"), saved)
+    }
+
+    @Test
+    fun `a reason is dropped when the company is opened, not when the phone is turned`() {
+        setSave(NewsSave(reason = "Could not reach the server."))
+        val restoration = StateRestorationTester(composeTestRule)
+        restoration.setContent { Screen() }
+        gone("Could not reach the server.")
+        setSave(NewsSave(reason = "Could not reach the server."))
+        restoration.emulateSavedInstanceStateRestore()
+        shown("Could not reach the server.")
+        assertEquals(1, cleared)
+
+        setSave(NewsSave(saving = true))
+        composeTestRule.onNodeWithText("Save").assertIsNotEnabled()
+    }
+
+    @Test
+    fun `the chosen figure is in view after the screen comes back`() {
+        val restoration = StateRestorationTester(composeTestRule)
+        restoration.setContent { Screen() }
+        chip("Net cash flow").performClick()
+        chip("Revenue")
+        composeTestRule.onNode(hasText("Net cash flow") and hasClickAction()).assertIsNotDisplayed()
+        restoration.emulateSavedInstanceStateRestore()
+        composeTestRule.onNode(hasText("Net cash flow") and hasClickAction()).assertIsDisplayed()
+    }
+
+    @Test
+    fun `a row is only as tall as it needs and centred`() {
+        show()
+        fun row(name: String) = composeTestRule.onAllNodesWithText(name)[1].getUnclippedBoundsInRoot()
+        val name = row("Revenue")
+        val value = composeTestRule.onNodeWithText("4.00B").getUnclippedBoundsInRoot()
+        assertEquals((name.top + name.bottom).value, (value.top + value.bottom).value, 2f)
+        assert(row("EBIT").top - name.top < 40.dp) { "rows are ${row("EBIT").top - name.top} apart" }
     }
 
     @Test
