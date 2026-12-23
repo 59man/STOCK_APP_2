@@ -24,6 +24,21 @@
 - No test reaches the network. Build with `ANDROID_HOME=~/android-toolchain/sdk`.
 - Branch `feat/company-reports-android` from freshly fetched `origin/main`, after the server and web part is merged. End commit messages with `Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>`.
 
+## Learned while building the web part
+
+These hold where a task below says something else. The web files are the reference: `src/utils/companyReports.ts`, `src/utils/reportPrices.ts`, `src/components/ReportsTab.tsx`, `CompanyReportDetail.tsx`, `ReportCell.tsx`.
+
+- **P/E uses the live quote only.** The row's price can be a sale, buy or manual price, and a sold holding then showed a P/E from its sale price. No quote means "no price", and "…" while it loads. The overview marks a P/E that rests on the latest year with "latest year".
+- **A period's currency can be missing** (`PeriodRow.currency: String?`): some companies send only share counts per quarter. The detail leaves such periods out and says "No quarterly figures." if none remain.
+- **Every amount names the currency it is shown in**, so a period reads "Dec 2025 · CZK" when CZK is picked, not the company's own currency.
+- **Bars of different currencies never share an axis.** In the own currency only periods in the newest period's currency are drawn, with "Periods in another currency are only in the table. Choose CZK to compare them." P/E and CZK are not concerned.
+- **A chart with nothing to draw says so:** "…" while prices or rates load, else "Nothing to draw for this figure. The table below says why."
+- **The price chart is headed "Share price, USD"** and uses the currency of the loaded prices. The row's native currency is only the fallback, because without a quote it is the currency of the lot. Load the chart once that currency is known.
+- **Weekly bars are dated six days later**, at the end of their week, before they are put in front of the daily ones.
+- **Headline dates have no time.** Never shift them into the phone's time zone.
+- **Colours, asked for by the owner on 2026-12-23:** results `#3b82f6`, price `#d97706`, cash flow `#0ea5a0`, for the headings of the groups, a light tint behind them and the bars, with clearly visible lines between groups and columns. Negative amounts and "loss" are red, positive ones keep the normal text colour. Only in Reports.
+- After a 429 the server marks every company it did not reach as `rate-limited`: show its figures with "last checked <date>".
+
 ## Review Focus
 
 1. A server that is too old answers the new address with its web page and code 200, not 404: the tab says the server needs an update. (Task 2)
@@ -61,7 +76,7 @@ enum class ReportView { COMPANY, SHARE, SLICE }
 enum class FigureId(val id: String)          // "revenue" … "price", the ten ids of the web module
 enum class Gap(val id: String)               // "no-data" … "split", the eight ids of the web module
 data class Cell(val value: Double?, val gap: Gap?, val raw: Double? = null)
-data class PeriodRow(val end: String, val currency: String, val cells: Map<FigureId, Cell>)
+data class PeriodRow(val end: String, val currency: String?, val cells: Map<FigureId, Cell>)
 enum class PeBasis { QUARTERS, YEAR }
 data class PeNow(val cell: Cell, val basis: PeBasis?)
 data class CompanyFigures(val annual: List<PeriodRow>, val quarterly: List<PeriodRow>,
@@ -139,7 +154,7 @@ class CompanyReportsRepository(api: ReportsApi, file: File, serverUrl: suspend (
 **Interfaces, produces:**
 ```kotlin
 fun barRange(values: List<Double?>): Pair<Double, Double>        // lowest and highest, always with zero inside
-@Composable fun BarChart(values: List<Double?>, labels: List<String>, modifier: Modifier = Modifier, valueFormatter: (Double) -> String = ::formatChartValue)
+@Composable fun BarChart(values: List<Double?>, labels: List<String>, color: Color, modifier: Modifier = Modifier, valueFormatter: (Double) -> String = ::formatChartValue)
 suspend fun loadReportPrices(ticker: String, oldestEnd: String?,
     load: suspend (String, String) -> TickerHistoryResult = HistoryClient::fetchHistory): TickerHistoryResult
 ```
@@ -156,12 +171,12 @@ suspend fun loadReportPrices(ticker: String, oldestEnd: String?,
 @Test fun `a missing period is spoken as no data, not as zero`()     // content description "2025-06 no data"
 @Test fun `tapping a bar shows its value`()
 @Test fun `five daily years are enough for newer periods`()          // one call, "5y"
-@Test fun `weekly prices go in front for older periods`()            // also "max"; only dates before the first daily one
+@Test fun `weekly prices go in front for older periods`()            // also "max"; dated 6 days later, only dates before the first daily one
 @Test fun `the daily prices survive a failure of the older ones`()
 ```
 
 - [ ] **Step 2:** `./gradlew :feature:portfolio:testDebugUnitTest --tests '*BarChartTest' :core:network:test --tests '*ReportPricesTest'`. Expected: FAIL.
-- [ ] **Step 3: Implement** on `Canvas` with the axis, label and tap style of `AreaLineChart`. Gain colour above zero, loss colour below, nothing at all for null.
+- [ ] **Step 3: Implement** on `Canvas` with the axis, label and tap style of `AreaLineChart`. All bars take the given group colour, below zero too, and there is nothing at all for null.
 - [ ] **Step 4:** Same command. Expected: PASS.
 - [ ] **Step 5: Commit** `feat(android): bar chart that can show a missing period`
 
@@ -204,7 +219,7 @@ class CompanyReportsViewModel { val uiState: StateFlow<CompanyReportsUiState>
 In `LayoutMatrixTest`: `companyReportCard_isNeverClipped` with a long name, `-2.50B` figures and one `doubtful` cell. In `GoldenScreenshotTest`: `company_report_card.png`.
 
 - [ ] **Step 2:** `./gradlew :feature:portfolio:testDebugUnitTest --tests '*CompanyReportsScreenTest' --tests '*LayoutMatrixTest'`. Expected: FAIL.
-- [ ] **Step 3: Implement.** Cell texts, titles, the lender note, "last checked <date>" for a company whose last check failed, and the words for a server that has collected nothing yet are those of the web plan's Task 7. The card's layout is the spec's sketch, one column fewer when the font scale is above 1.3. Live price is `row.currentPrice` in `row.currency`. The view model launches each load on its own, so a failed rate never blanks the figures. Portfolio switching goes through the existing `PortfolioTabs`.
+- [ ] **Step 3: Implement.** Cell texts, titles, the lender note, "last checked <date>" for a company whose last check failed, and the words for a server that has collected nothing yet are those of the web plan's Task 7. The card's layout is the spec's sketch, one column fewer when the font scale is above 1.3. Live price is the quote's own price and currency, never `row.currentPrice`. The view model launches each load on its own, so a failed rate never blanks the figures. Portfolio switching goes through the existing `PortfolioTabs`.
 - [ ] **Step 4:** Same command, then `:feature:portfolio:recordRoborazziDebug` and look at the new picture. Expected: PASS, and no other picture changed.
 - [ ] **Step 5: Commit** `feat(android): company reports overview`
 
@@ -224,12 +239,16 @@ In `LayoutMatrixTest`: `companyReportCard_isNeverClipped` with a long name, `-2.
 @Test fun `tapping a headline opens its address`()                   // a fake LocalUriHandler receives the url
 @Test fun `a refused news address shows the reason under the field`()
 @Test fun `no headlines gives a link to the page`()
+@Test fun `quarters with only a share count are left out`()          // "No quarterly figures." when none remain
+@Test fun `bars of another currency are left out and the note says so`()
+@Test fun `a figure without values says so instead of an empty chart`()
+@Test fun `the price chart names the currency of its prices when the quote is missing`()
 @Test fun `saving a news address is off while the server is not reachable`()
 ```
 In `LayoutMatrixTest`: `companyReportDetail_isNeverClipped`.
 
 - [ ] **Step 2:** `./gradlew :feature:portfolio:testDebugUnitTest --tests '*CompanyReportDetailTest' --tests '*LayoutMatrixTest'`. Expected: FAIL.
-- [ ] **Step 3: Implement** in this order from the top: the two switches, Year or Quarter, figure chips, `BarChart` fed by `periodSlots`, `PriceChartCard` with the trading currency as both currencies, the table, the news. The table has figures as rows with a fixed first column, and periods as columns, newest first, scrolling sideways. Only `http` and `https` addresses are opened. Tests with a text field in a `Dialog` hang under a size qualifier, so the address field sits on the screen itself.
+- [ ] **Step 3: Implement** in this order from the top: the two switches, Year or Quarter, figure chips, `BarChart` fed by `periodSlots`, `PriceChartCard` with the currency of the loaded prices as both currencies, the table, the news. The table has figures as rows with a fixed first column, and periods as columns, newest first, scrolling sideways. Only `http` and `https` addresses are opened. Tests with a text field in a `Dialog` hang under a size qualifier, so the address field sits on the screen itself.
 - [ ] **Step 4:** Same command. Expected: PASS.
 - [ ] **Step 5: Commit** `feat(android): company report detail`
 
