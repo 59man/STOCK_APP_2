@@ -46,6 +46,8 @@ const answer = (over: object = {}) => ({
 
 interface Mock {
   positions?: object[]
+  /** What PUT /api/reports/news-source answers with status 400. */
+  refusal?: string
   /** What GET /api/reports answers, called once per request; null answers 500. */
   reports?: (asked: number) => object | null | Promise<object>
   /** Holds the FX history back until it resolves. */
@@ -54,8 +56,8 @@ interface Mock {
   quote?: (ticker: string) => string
 }
 
-async function mock(page: Page, { positions = POSITIONS, reports = () => answer(), fxGate, quote = () => 'EUR' }: Mock = {}) {
-  const seen = { gets: 0, refreshes: 0 }
+async function mock(page: Page, { positions = POSITIONS, reports = () => answer(), refusal, fxGate, quote = () => 'EUR' }: Mock = {}) {
+  const seen = { gets: 0, refreshes: 0, saved: [] as unknown[] }
   const server: Record<string, string> = {
     stock_tracker_portfolios: JSON.stringify([{ id: 'p1', name: 'Invented' }]),
     stock_tracker_positions_p1: JSON.stringify(positions),
@@ -78,14 +80,19 @@ async function mock(page: Page, { positions = POSITIONS, reports = () => answer(
     return route.fulfill({
       json: { chart: { result: [{
         meta: { currency, regularMarketPrice: price, previousClose: price, regularMarketTime: now, gmtoffset: 0 },
-        timestamp: [Date.parse('2025-12-31') / 1000, now],
-        indicators: { quote: [{ close: [price, price] }] },
+        // Rates reach a year further back than prices do.
+        timestamp: [...(fx ? [Date.parse('2024-12-31') / 1000] : []), Date.parse('2025-12-31') / 1000, now],
+        indicators: { quote: [{ close: fx ? [price, price, price] : [price, price] }] },
       }] } },
     })
   })
   await page.route('**/api/reports', async (route) => {
     const body = await reports(seen.gets++)
     return body ? route.fulfill({ json: body }) : route.fulfill({ status: 500, json: { error: 'down' } })
+  })
+  await page.route('**/api/reports/news-source', (route) => {
+    seen.saved.push(route.request().postDataJSON())
+    return refusal ? route.fulfill({ status: 400, json: { error: refusal } }) : route.fulfill({ json: { ok: true } })
   })
   await page.route('**/api/reports/refresh', (route) => {
     seen.refreshes++
@@ -103,6 +110,11 @@ const row = (page: Page, name: string) => page.locator('.reports-view tbody tr',
 const cells = (page: Page, name: string) => row(page, name).locator('td')
 const [YEAR, REVENUE, EBIT, , EARNINGS, EPS, PE, OPERATING] = [1, 2, 3, 4, 5, 6, 7, 8]
 
+const openCompany = (page: Page, name: string) => page.getByRole('button', { name, exact: true }).click()
+const bars = (page: Page) => page.locator('.report-chart .recharts-bar-rectangle path')
+const boxes = (page: Page) => bars(page).evaluateAll((all) => all.map((el) => el.getBoundingClientRect().toJSON() as DOMRect))
+const detailRows = (page: Page) => page.locator('.report-detail tbody tr')
+
 for (const vp of VIEWPORTS) {
   test.describe(`at ${vp.name}`, () => {
     test.use({ viewport: { width: vp.width, height: vp.height } })
@@ -111,7 +123,7 @@ for (const vp of VIEWPORTS) {
       await mock(page)
       await openReports(page)
       await expect(cells(page, 'Alpha Invented').nth(PE)).toHaveText('20.0 latest year')
-      const found = await page.evaluate(() => ({
+      const measure = () => page.evaluate(() => ({
         sideways: document.documentElement.scrollWidth - document.documentElement.clientWidth,
         clipped: [...document.querySelectorAll('td, th, .pie-group-btn, .portfolio-tab')]
           .filter((el) => el.scrollWidth > el.clientWidth + 1)
@@ -121,9 +133,18 @@ for (const vp of VIEWPORTS) {
           return getComputedStyle(th).textAlign !== getComputedStyle(td).textAlign
         }).map((th) => th.textContent),
       }))
-      expect(found.sideways, 'page is wider than the viewport').toBeLessThanOrEqual(0)
-      expect(found.clipped).toEqual([])
-      expect(found.mismatched).toEqual([])
+      const fits = async () => {
+        const found = await measure()
+        expect(found.sideways, 'page is wider than the viewport').toBeLessThanOrEqual(0)
+        expect(found.clipped).toEqual([])
+        expect(found.mismatched).toEqual([])
+      }
+      await fits()
+      await openCompany(page, 'Alpha Invented')
+      // The older year is doubtful, so it keeps an empty place.
+      await expect(bars(page)).toHaveCount(1)
+      await expect(page.locator('.report-detail .chart-container .recharts-area')).toBeVisible()
+      await fits()
     })
   })
 }
@@ -160,7 +181,7 @@ test('a lender explains its cash flow to keyboard and touch', async ({ page }) =
   await cells(page, 'Beta Invented Bank').nth(OPERATING).getByRole('button').focus()
   await page.keyboard.press('Enter')
   await expect(note).toBeVisible()
-  await expect(row(page, 'Alpha Invented').getByRole('button')).toHaveCount(0)
+  await expect(cells(page, 'Alpha Invented').nth(OPERATING).getByRole('button')).toHaveCount(0)
 })
 
 test('a figure hidden by a likely split says why', async ({ page }) => {
@@ -388,4 +409,165 @@ test('on a phone the company names stay while the figures scroll', async ({ page
   await row(page, long).hover()
   const background = await cells(page, long).nth(0).evaluate((td) => getComputedStyle(td).backgroundColor)
   expect(background).toMatch(/^rgb\(/)
+})
+
+/** Three quarters with the one in between missing, the newest at a loss. */
+const QUARTERS = {
+  '2025-03-31': period({ revenue: 40e6 }),
+  '2025-06-30': period({ revenue: 20e6 }),
+  '2025-12-31': period({ revenue: 30e6, earnings: -1e6 }),
+}
+const withQuarters = (annual: object, quarterly: object) => () =>
+  answer({ companies: { 'AAA.XX': company(annual, { quarterly }) } })
+
+test('year and quarter, figure choice, and an empty place for a missing quarter', async ({ page }) => {
+  await mock(page, { reports: withQuarters({ '2025-12-31': period(), '2024-12-31': period({ revenue: 50e6 }) }, QUARTERS) })
+  await openReports(page)
+  await openCompany(page, 'Alpha Invented')
+  await expect(page.getByRole('button', { name: '← All companies' })).toBeFocused()
+  await expect(page.getByRole('heading', { name: 'Revenue, whole company, EUR' })).toBeVisible()
+  await expect(bars(page)).toHaveCount(2)
+  await expect(detailRows(page)).toHaveCount(2)
+  const [older, newer] = await boxes(page)
+  expect(older.height).toBeCloseTo(newer.height / 2, 0)
+  expect(newer.width).toBeLessThanOrEqual(24)
+
+  await page.getByRole('button', { name: 'Quarter', exact: true }).click()
+  await expect(bars(page)).toHaveCount(3)
+  await expect(detailRows(page)).toHaveCount(3)
+  await expect(detailRows(page).first().locator('td').first()).toHaveText('Dec 2025 · EUR')
+  const [q1, q2, q4] = await boxes(page)
+  expect(q4.x - q2.x, 'the missing quarter keeps its place').toBeCloseTo(2 * (q2.x - q1.x), 0)
+
+  await page.getByLabel('Figure').selectOption('earnings')
+  await page.getByRole('button', { name: 'Per share' }).click()
+  await expect(page.getByRole('heading', { name: 'Earnings, per share, EUR' })).toBeVisible()
+  const [gain, , lost] = await boxes(page)
+  expect(lost.y, 'a loss hangs below zero').toBeCloseTo(gain.y + gain.height, 0)
+  await expect(page.locator('.report-chart .recharts-reference-line')).toHaveCount(1)
+  await bars(page).last().hover()
+  await expect(page.locator('.report-chart .pie-tooltip > div')).toHaveText(['-1.00', 'Dec 2025'])
+
+  await page.getByLabel('Figure').selectOption('pe')
+  await expect(page.getByRole('heading', { name: 'P/E', exact: true })).toBeVisible()
+
+  await page.getByRole('button', { name: 'My slice' }).click()
+  await expect(page.getByText('My slice: the shares you held at the end of each period')).toBeVisible()
+  await page.getByRole('button', { name: '← All companies' }).click()
+  await expect(page.getByRole('button', { name: 'Alpha Invented', exact: true })).toBeFocused()
+})
+
+test('quarters holding only a share count are left out', async ({ page }) => {
+  const counts = Object.fromEntries(['2025-09-30', '2025-12-31'].map((end) => [end, period({
+    currency: null, revenue: null, ebit: null, depreciation: null, earnings: null,
+    operatingCashFlow: null, investmentSpending: null, netCashFlow: null,
+  })]))
+  await mock(page, { reports: withQuarters({ '2025-12-31': period() }, counts) })
+  await openReports(page)
+  await openCompany(page, 'Alpha Invented')
+  await page.getByRole('button', { name: 'Quarter', exact: true }).click()
+  await expect(page.getByText('No quarterly figures.')).toBeVisible()
+  await expect(page.locator('.report-chart, .report-detail table')).toHaveCount(0)
+})
+
+test('one axis never holds two currencies', async ({ page }) => {
+  await mock(page, {
+    reports: withQuarters({ '2025-12-31': period(), '2024-12-31': period({ currency: 'USD', revenue: 80e6 }) }, {}),
+  })
+  await openReports(page)
+  await openCompany(page, 'Alpha Invented')
+  const note = page.getByText('Periods in another currency are only in the table. Choose CZK to compare them.')
+  await expect(bars(page)).toHaveCount(1)
+  await expect(note).toBeVisible()
+  await expect(detailRows(page).nth(1).locator('td').nth(1)).toHaveText('80.00M')
+  await page.getByRole('button', { name: 'CZK', exact: true }).last().click()
+  await expect(bars(page)).toHaveCount(2)
+  await expect(note).toBeHidden()
+})
+
+test('a doubtful year is hidden and its raw value is in the title', async ({ page }) => {
+  await mock(page, {
+    reports: withQuarters({ '2025-12-31': period({ revenue: 900e6 }), '2024-12-31': period() }, {}),
+  })
+  await openReports(page)
+  await openCompany(page, 'Alpha Invented')
+  await expect(bars(page)).toHaveCount(1)
+  const mark = detailRows(page).nth(1).locator('td').nth(1).getByRole('button')
+  const text = 'source value looks wrong (source value, whole company: 100.00M EUR)'
+  await expect(mark).toHaveText('doubtful')
+  await expect(mark).toHaveAttribute('title', text)
+  await expect(page.getByText(text)).toBeHidden()
+  await mark.click()
+  await expect(page.getByText(text)).toBeVisible()
+  await mark.click()
+  await expect(page.getByText(text)).toBeHidden()
+  await mark.press('Enter')
+  await expect(page.getByText(text)).toBeVisible()
+})
+
+test('price chart stays in the trading currency when CZK is picked', async ({ page }) => {
+  await mock(page)
+  await openReports(page)
+  await openCompany(page, 'Alpha Invented')
+  await page.getByRole('button', { name: 'CZK', exact: true }).last().click()
+  const last = detailRows(page).first().locator('td')
+  // 40 EUR at the period's end and a rate of 25.
+  await expect(last.last()).toHaveText('1,000.00')
+  const chart = page.locator('.report-detail .chart-container')
+  await chart.locator('.recharts-area').hover()
+  await expect(chart.locator('.recharts-tooltip-wrapper')).toContainText('€40.00')
+})
+
+const NEWS_PAGE = 'https://news.example.com/aaa'
+const newsAnswer = (entry: object) => () => answer({
+  newsSources: { 'AAA.XX': NEWS_PAGE },
+  news: { 'AAA.XX': { checkedAt: '2026-12-21T05:00:00.000Z', error: null, items: [], ...entry } },
+})
+const headline = { url: 'https://news.example.com/aaa/1', title: 'An invented headline about nothing', date: '2026-12-01' }
+
+test('headlines open in a new tab without access to this page', async ({ page }) => {
+  await mock(page, { reports: newsAnswer({ items: [headline] }) })
+  await openReports(page)
+  await openCompany(page, 'Alpha Invented')
+  const link = page.getByRole('link', { name: headline.title })
+  await expect(link).toHaveAttribute('href', headline.url)
+  await expect(link).toHaveAttribute('target', '_blank')
+  await expect(link).toHaveAttribute('rel', /noopener/)
+  await expect(page.locator('.report-news li')).toContainText('1 Dec 2026')
+  // The address is the only thing that can be typed in this view.
+  await expect(page.locator('.reports-view input')).toHaveCount(1)
+})
+
+test('a refused news address shows the reason', async ({ page }) => {
+  const reason = 'This address is not on the public internet.'
+  let running = true
+  const seen = await mock(page, { refusal: reason, reports: () => answer({ running }) })
+  await openReports(page)
+  await openCompany(page, 'Alpha Invented')
+  await expect(page.getByText('No news page set for this company.')).toBeVisible()
+  const field = page.getByLabel('News page address')
+  await field.fill('http://10.0.0.1/news')
+  const asked = seen.gets
+  await expect.poll(() => seen.gets, { timeout: 10_000 }).toBeGreaterThan(asked)
+  await expect(field).toHaveValue('http://10.0.0.1/news')
+  running = false
+  await page.getByRole('button', { name: 'Save' }).click()
+  await expect(page.getByRole('alert')).toHaveText(reason)
+  expect(seen.saved).toEqual([{ ticker: 'AAA.XX', address: 'http://10.0.0.1/news' }])
+})
+
+test('no headlines gives a link to the page', async ({ page }) => {
+  await mock(page, { reports: newsAnswer({ error: { code: 'no-items', at: '2026-12-21T05:00:00.000Z' } }) })
+  await openReports(page)
+  await openCompany(page, 'Alpha Invented')
+  await expect(page.getByText('No headlines were found on the news page.')).toBeVisible()
+  await expect(page.getByRole('link', { name: 'Open the news page' })).toHaveAttribute('href', NEWS_PAGE)
+})
+
+test('a lender\'s note stands beside its cash flow in the detail', async ({ page }) => {
+  await mock(page)
+  await openReports(page)
+  await openCompany(page, 'Beta Invented Bank')
+  await page.locator('.report-detail th').getByRole('button').click()
+  await expect(page.getByText('For banks and lenders, cash flow mostly shows deposits and loans moving.')).toBeVisible()
 })

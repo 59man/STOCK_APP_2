@@ -1,9 +1,11 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { PortfolioRow, Quote } from '../types'
 import { useCompanyReports } from '../hooks/useCompanyReports'
-import { buildCompanyFigures, CompanyReport, FigureId, ReportView } from '../utils/companyReports'
+import { buildCompanyFigures, CompanyReport, History, ReportView } from '../utils/companyReports'
 import { fetchFxHistory, fxHistCache } from '../utils/chartHistory'
 import { localToday } from '../utils/localDate'
+import { loadReportPrices } from '../utils/reportPrices'
+import { CompanyReportDetail, day, FIGURES, LENDER_NOTE, month, Toggle } from './CompanyReportDetail'
 import { ReportCell, ReportNote } from './ReportCell'
 
 interface Props {
@@ -15,22 +17,7 @@ interface Props {
 
 const VIEWS: [ReportView, string][] = [['company', 'Whole company'], ['share', 'Per share'], ['slice', 'My slice']]
 
-const FIGURES: { id: FigureId; label: string; title?: string }[] = [
-  { id: 'revenue', label: 'Revenue' },
-  { id: 'ebit', label: 'EBIT' },
-  { id: 'ebitda', label: 'EBITDA', title: 'calculated' },
-  { id: 'earnings', label: 'Earnings' },
-  { id: 'eps', label: 'EPS', title: 'calculated' },
-  { id: 'pe', label: 'P/E' },
-  { id: 'operatingCashFlow', label: 'Cash flow: operating' },
-  { id: 'freeCashFlow', label: 'free', title: 'calculated' },
-  { id: 'netCashFlow', label: 'net' },
-]
-
 const PE_BASIS = { quarters: 'Price over the last four quarters', year: 'Price over the latest year' }
-
-const day = (iso: string) => new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })
-const month = (end: string) => new Date(end).toLocaleDateString('en-US', { month: 'short', year: 'numeric', timeZone: 'UTC' })
 
 function checkedLabel(iso: string) {
   const at = new Date(iso)
@@ -53,10 +40,29 @@ function useRates(currencies: (string | null | undefined)[]) {
   return { rates: Object.fromEntries(fxHistCache), pending: loaded !== key }
 }
 
-export function ReportsTab({ rows, quotes }: Props) {
-  const { answer, status, refresh } = useCompanyReports()
+type Prices = { prices: History; currency: string | null }
+
+/** Prices for the open company; undefined until the request for them has ended. */
+function useReportPrices(ticker: string | null, oldestEnd: string | null) {
+  const [loaded, setLoaded] = useState<Prices & { ticker: string }>()
+  useEffect(() => {
+    if (!ticker) return
+    let cancelled = false
+    loadReportPrices(ticker, oldestEnd)
+      .catch((): Prices => ({ prices: [], currency: null }))
+      .then((found) => { if (!cancelled) setLoaded({ ...found, ticker }) })
+    return () => { cancelled = true }
+  }, [ticker, oldestEnd])
+  return loaded && loaded.ticker === ticker ? loaded : undefined
+}
+
+export function ReportsTab({ rows, quotes, convert }: Props) {
+  const { answer, status, refresh, saveNewsSource } = useCompanyReports()
   const [view, setView] = useState<ReportView>('company')
   const [czk, setCzk] = useState(false)
+  const [open, setOpen] = useState<string | null>(null)
+  // The company whose button gets the focus back.
+  const returnTo = useRef<string | null>(null)
 
   const stocks = rows
     .filter((r) => r.type === 'stock')
@@ -68,11 +74,17 @@ export function ReportsTab({ rows, quotes }: Props) {
     })
   const listed = stocks.filter((s) => hasFigures(s.report))
 
-  const { rates, pending } = useRates(listed.flatMap(({ quote, report }) => [
+  const detail = listed.find((s) => s.ticker === open)
+  const prices = useReportPrices(
+    detail?.ticker ?? null,
+    detail ? [...Object.keys(detail.report!.annual), ...Object.keys(detail.report!.quarterly)].sort()[0] : null,
+  )
+
+  const { rates, pending } = useRates([prices?.currency, ...listed.flatMap(({ quote, report }) => [
     quote?.currency,
     ...Object.values(report!.annual).map((p) => p.currency),
     ...Object.values(report!.quarterly).map((p) => p.currency),
-  ]))
+  ])])
 
   if (stocks.length === 0) return <div className="reports-view empty-state">No stocks in this portfolio.</div>
 
@@ -87,24 +99,11 @@ export function ReportsTab({ rows, quotes }: Props) {
     ['Not collected yet', companies.length ? without.filter((s) => !s.report) : []],
   ]
 
-  const toggle = <T,>(options: [T, string][], value: T, onPick: (v: T) => void) => (
-    <div className="pie-group-toggle">
-      {options.map(([option, label]) => (
-        <button
-          key={label}
-          className={`pie-group-btn${option === value ? ' active' : ''}`}
-          aria-pressed={option === value}
-          onClick={() => onPick(option)}
-        >{label}</button>
-      ))}
-    </div>
-  )
-
   return (
     <div className="reports-view">
       <div className="reports-bar">
-        {toggle(VIEWS, view, setView)}
-        {toggle([[false, 'Own currency'], [true, 'CZK']], czk, setCzk)}
+        <Toggle options={VIEWS} value={view} onPick={setView} />
+        <Toggle options={[[false, 'Own currency'], [true, 'CZK']]} value={czk} onPick={setCzk} />
         <span className="reports-checked muted">{checkedAt ? checkedLabel(checkedAt) : ''}</span>
         <button className="pie-group-btn reports-refresh" onClick={refresh} disabled={answer?.running}>Refresh</button>
       </div>
@@ -115,7 +114,30 @@ export function ReportsTab({ rows, quotes }: Props) {
         <p className="muted">{answer.running ? 'Collecting figures for the first time…' : 'No figures collected yet.'}</p>
       )}
 
-      {listed.length > 0 && (
+      {detail && (
+        <CompanyReportDetail
+          key={detail.ticker}
+          row={detail.row}
+          ticker={detail.ticker}
+          figures={buildCompanyFigures({
+            report: detail.report!, lots: detail.row.positions, view, czk, today, rates,
+            prices: prices?.prices ?? [], priceCurrency: prices?.currency ?? null,
+            livePrice: detail.quote?.price ?? null, livePriceCurrency: detail.quote?.currency ?? null,
+          })}
+          view={view}
+          czk={czk}
+          staleSince={detail.report!.error ? detail.report!.checkedAt : null}
+          ratesPending={pending}
+          pricesPending={!prices}
+          convert={convert}
+          address={answer!.newsSources[detail.ticker] ?? ''}
+          news={answer!.news[detail.ticker]}
+          onSave={saveNewsSource}
+          onBack={() => { returnTo.current = detail.ticker; setOpen(null) }}
+        />
+      )}
+
+      {!detail && listed.length > 0 && (
         <div className="tax-table-wrap">
           <table className="tax-table">
             <thead>
@@ -136,7 +158,16 @@ export function ReportsTab({ rows, quotes }: Props) {
                   <tr key={ticker}>
                     <td>
                       <div className="report-name">
-                        {row.name}
+                        <button
+                          type="button"
+                          className="report-company"
+                          onClick={() => setOpen(ticker)}
+                          ref={(el) => {
+                            if (!el || returnTo.current !== ticker) return
+                            returnTo.current = null
+                            el.focus()
+                          }}
+                        >{row.name}</button>
                         {report!.error && report!.checkedAt && (
                           <span className="name">last checked {day(report!.checkedAt)}</span>
                         )}
@@ -162,7 +193,7 @@ export function ReportsTab({ rows, quotes }: Props) {
                             <> <span className="report-basis">latest year</span></>
                           )}
                           {id === 'operatingCashFlow' && lender && (
-                            <ReportNote mark="ⓘ" note="For banks and lenders, cash flow mostly shows deposits and loans moving." />
+                            <ReportNote mark="ⓘ" note={LENDER_NOTE} />
                           )}
                         </td>
                       )
@@ -174,15 +205,15 @@ export function ReportsTab({ rows, quotes }: Props) {
           </table>
         </div>
       )}
-      {listed.length > 0 && (
+      {!detail && listed.length > 0 && (
         <p className="tax-footnote">
           P/E uses the live price and the last four quarters, or the latest year where marked. EBITDA, EPS, P/E and free cash flow are calculated.
         </p>
       )}
-      {view === 'slice' && listed.length > 0 && (
+      {!detail && view === 'slice' && listed.length > 0 && (
         <p className="tax-footnote">My slice: latest full year at the shares you own today</p>
       )}
-      {answer && gapLines.map(([label, found]) => found.length > 0 && (
+      {!detail && answer && gapLines.map(([label, found]) => found.length > 0 && (
         <p key={label} className="tax-footnote">{label}: {found.map((s) => s.ticker).join(', ')}</p>
       ))}
     </div>
