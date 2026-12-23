@@ -9,7 +9,7 @@ export type Convert = (amount: number, from: string, to: string) => number
 
 /** A lot is sold once it has both a sell date and a sell price — a price of 0 (a worthless
  *  delisting) still counts as sold. Mirrors `isClosedLot` in core/calc/Lots.kt. */
-export const isClosedLot = (l: Position): boolean => l.sellPrice != null && !!l.sellDate
+export const isClosedLot = (l: Pick<Position, 'sellPrice' | 'sellDate'>): boolean => l.sellPrice != null && !!l.sellDate
 export const isOpenLot = (l: Position): boolean => !isClosedLot(l)
 
 export interface DeriveRowInput {

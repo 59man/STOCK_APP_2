@@ -15,7 +15,9 @@ const API_KEY = 'test-key'
 const GOOD = JSON.stringify({ stock_tracker_portfolios: '[{"id":"p1","name":"Real"}]', devices: [] })
 
 let dir, dataFile, bakFile, port, child
-let nextPort = 34100 + Math.floor(Math.random() * 500)
+// Ports from 32768 up are handed out by the system to outgoing connections,
+// so these test ports stay below that range.
+let nextPort = 24100 + Math.floor(Math.random() * 500)
 
 function start() {
   port = nextPort++

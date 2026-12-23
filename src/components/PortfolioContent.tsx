@@ -10,6 +10,8 @@ import { PortfolioPieCharts } from './PortfolioPieCharts'
 import { TaxPanel } from './TaxPanel'
 import { DividendCalendar } from './DividendCalendar'
 import { AddPositionModal } from './AddPositionModal'
+import { ReportsTab } from './ReportsTab'
+import { ErrorBoundary } from './ErrorBoundary'
 import { PortfolioRow } from '../types'
 import { NO_FEED_TICKERS } from '../data/noFeedTickers'
 import { FUND_PROVIDER_SET } from '../data/fundProviderTickers'
@@ -34,6 +36,11 @@ export function PortfolioContent({ portfolioId, displayCurrency, convert, timeZo
   const { prices: manualPrices, setPrice: setManualPrice, removePrice: clearManualPrice, renameTicker: renameManualPriceTicker } = useManualPrices(portfolioId)
   const { taxOverrides, setDivTax, clearDivTax, renameTicker: renameTaxTicker } = useManualDividendTaxes(portfolioId)
   const [showClosed, setShowClosed] = useState(false)
+  const [view, setView] = useState(() => localStorage.getItem('stock_tracker_view') === 'reports' ? 'reports' : 'positions')
+  const showView = (next: string) => {
+    localStorage.setItem('stock_tracker_view', next)
+    setView(next)
+  }
 
   const tickers = useMemo(
     () => [...new Set(positions.map((p) => p.ticker))],
@@ -122,51 +129,70 @@ export function PortfolioContent({ portfolioId, displayCurrency, convert, timeZo
 
   return (
     <>
-      <PortfolioTable
-        rows={rows}
-        onRemove={removePositions}
-        onSellPositions={(ids, sellPrice, sellDate) =>
-          ids.forEach((id) => updatePosition(id, { sellPrice, sellDate }))
-        }
-        onUpdatePosition={updatePosition}
-        onRenameTicker={(oldTicker, newTicker) => {
-          renameManualPriceTicker(oldTicker, newTicker)
-          renameTaxTicker(oldTicker, newTicker)
-        }}
-        onRefresh={refresh}
-        portfolioIrr={portfolioIrr}
-        onSetManualPrice={setManualPrice}
-        onClearManualPrice={clearManualPrice}
-        showClosed={showClosed}
-        onToggleClosed={() => setShowClosed((v) => !v)}
-        displayCurrency={displayCurrency}
-        convert={convert}
-        dividendsByTicker={dividends}
-        taxOverrides={taxOverrides}
-        manualPrices={manualPrices}
-        onSetDivTax={setDivTax}
-        onClearDivTax={clearDivTax}
-      />
+      <div className="pie-group-toggle view-switch">
+        {[['positions', 'Positions'], ['reports', 'Reports']].map(([id, label]) => (
+          <button
+            key={id}
+            className={`pie-group-btn${view === id ? ' active' : ''}`}
+            aria-pressed={view === id}
+            onClick={() => showView(id)}
+          >{label}</button>
+        ))}
+      </div>
 
-      {positions.length > 0 && (
-        <div className="chart-section">
-          <PortfolioPnLChart
-            positions={positions}
-            dividends={dividends}
-            manualPrices={manualPrices}
-            quotes={quotes}
-            displayCurrency={displayCurrency}
-            convert={convert}
-            taxOverrides={taxOverrides}
-          />
-          <PortfolioPieCharts
+      {view === 'reports' ? (
+        <ErrorBoundary>
+          <ReportsTab rows={rows} quotes={quotes} convert={convert} />
+        </ErrorBoundary>
+      ) : (
+        <>
+          <PortfolioTable
             rows={rows}
+            onRemove={removePositions}
+            onSellPositions={(ids, sellPrice, sellDate) =>
+              ids.forEach((id) => updatePosition(id, { sellPrice, sellDate }))
+            }
+            onUpdatePosition={updatePosition}
+            onRenameTicker={(oldTicker, newTicker) => {
+              renameManualPriceTicker(oldTicker, newTicker)
+              renameTaxTicker(oldTicker, newTicker)
+            }}
+            onRefresh={refresh}
+            portfolioIrr={portfolioIrr}
+            onSetManualPrice={setManualPrice}
+            onClearManualPrice={clearManualPrice}
+            showClosed={showClosed}
+            onToggleClosed={() => setShowClosed((v) => !v)}
             displayCurrency={displayCurrency}
             convert={convert}
+            dividendsByTicker={dividends}
+            taxOverrides={taxOverrides}
+            manualPrices={manualPrices}
+            onSetDivTax={setDivTax}
+            onClearDivTax={clearDivTax}
           />
-          <DividendCalendar positions={positions} dividends={dividends} displayCurrency={displayCurrency} convert={convert} />
-          <TaxPanel positions={positions} convert={convert} />
-        </div>
+
+          {positions.length > 0 && (
+            <div className="chart-section">
+              <PortfolioPnLChart
+                positions={positions}
+                dividends={dividends}
+                manualPrices={manualPrices}
+                quotes={quotes}
+                displayCurrency={displayCurrency}
+                convert={convert}
+                taxOverrides={taxOverrides}
+              />
+              <PortfolioPieCharts
+                rows={rows}
+                displayCurrency={displayCurrency}
+                convert={convert}
+              />
+              <DividendCalendar positions={positions} dividends={dividends} displayCurrency={displayCurrency} convert={convert} />
+              <TaxPanel positions={positions} convert={convert} />
+            </div>
+          )}
+        </>
       )}
 
       {showAddModal && (

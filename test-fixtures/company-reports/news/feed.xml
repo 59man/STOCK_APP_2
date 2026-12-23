@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0"><channel>
+  <title>Example AAA news</title>
+  <link>https://aaa.example/</link>
+  <item>
+    <title><![CDATA[A &amp; B <b>grow</b>]]></title>
+    <link>https://aaa.example/news/grow</link>
+    <pubDate>Mon, 03 Nov 2025 10:00:00 +0100</pubDate>
+  </item>
+  <item>
+    <title>Orders &lt;up&gt; 5&#37; &#x2013; again</title>
+    <link>/news/orders?a=1&amp;b=2</link>
+    <pubDate>Tue, 04 Nov 2025 08:00:00 GMT</pubDate>
+  </item>
+  <item><title>No date here</title><link>https://aaa.example/news/undated</link></item>
+  <item><title>Bad scheme</title><link>javascript:alert(1)</link><pubDate>Mon, 03 Nov 2025 10:00:00 GMT</pubDate></item>
+</channel></rss>
