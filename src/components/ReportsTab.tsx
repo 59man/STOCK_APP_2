@@ -129,6 +129,7 @@ export function ReportsTab({ rows, quotes, convert }: Props) {
           staleSince={detail.report!.error ? detail.report!.checkedAt : null}
           ratesPending={pending}
           pricesPending={!prices}
+          priceCurrency={prices?.currency ?? null}
           convert={convert}
           address={answer!.newsSources[detail.ticker] ?? ''}
           news={answer!.news[detail.ticker]}

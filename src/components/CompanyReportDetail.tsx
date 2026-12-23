@@ -4,7 +4,7 @@ import type { PortfolioRow } from '../types'
 import type { NewsEntry } from '../hooks/useCompanyReports'
 import { Cell, CompanyFigures, FigureId, formatAmount, PeriodKind, periodSlots, ReportView } from '../utils/companyReports'
 import { PriceChart } from './PriceChart'
-import { ReportCell, ReportNote } from './ReportCell'
+import { isPending, ReportCell, ReportNote } from './ReportCell'
 
 /** Columns of one group share a colour, set in App.css. */
 type Group = 'results' | 'price' | 'cash'
@@ -33,7 +33,9 @@ export const columnClass = (figures: Figure[], i: number) =>
 
 export const LENDER_NOTE = 'For banks and lenders, cash flow mostly shows deposits and loans moving.'
 
-export const day = (iso: string) => new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })
+/** A date without a time (a headline's) needs `timeZone: 'UTC'`, or west of UTC it shows the day before. */
+export const day = (iso: string, timeZone?: string) =>
+  new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone })
 export const month = (end: string) => new Date(end).toLocaleDateString('en-US', { month: 'short', year: 'numeric', timeZone: 'UTC' })
 
 export function Toggle<T>({ options, value, onPick }: { options: [T, string][]; value: T; onPick: (v: T) => void }) {
@@ -133,7 +135,7 @@ function News({ ticker, address, news, onSave }: NewsProps) {
           {news.items.map((item) => (
             <li key={item.url}>
               <a href={item.url} target="_blank" rel="noopener noreferrer">{item.title}</a>{' '}
-              <span className="muted">{day(item.date)}</span>
+              <span className="muted">{day(item.date, 'UTC')}</span>
             </li>
           ))}
         </ul>
@@ -159,12 +161,14 @@ interface Props extends NewsProps {
   staleSince: string | null
   ratesPending: boolean
   pricesPending: boolean
+  /** The currency the company's shares trade in, from its loaded price history. */
+  priceCurrency: string | null
   convert: (amount: number, from: string, to: string) => number
   onBack: () => void
 }
 
 export function CompanyReportDetail({
-  row, figures, view, czk, staleSince, ratesPending, pricesPending, convert, onBack, ...news
+  row, figures, view, czk, staleSince, ratesPending, pricesPending, priceCurrency, convert, onBack, ...news
 }: Props) {
   const [kind, setKind] = useState<PeriodKind>('annual')
   const [figure, setFigure] = useState<FigureId>('revenue')
@@ -180,6 +184,10 @@ export function CompanyReportDetail({
     periods.map((p) => (otherCurrency(p) ? { ...p, cells: { ...p.cells, [figure]: empty } } : p)),
     figure, kind,
   )
+  const drawable = slots.some((s) => s.value != null)
+  const waiting = periods.some((p) => !otherCurrency(p) && isPending(p.cells[figure], ratesPending, pricesPending))
+  // Not the row's currency alone: without a quote that is the currency the lot was bought in.
+  const tradingCurrency = priceCurrency ?? row.nativeCurrency
   // EPS is per share and the price is one share's, whatever the view says.
   const heading = [
     picked.long ?? picked.label,
@@ -208,14 +216,24 @@ export function CompanyReportDetail({
         : (
           <>
             <h4>{heading}</h4>
-            <FigureChart slots={slots} figure={figure} group={picked.group} />
+            {drawable
+              ? <FigureChart slots={slots} figure={figure} group={picked.group} />
+              : <p className="muted report-nothing">{waiting ? '…' : 'Nothing to draw for this figure. The table below says why.'}</p>}
             {periods.some((p) => otherCurrency(p) && p.cells[figure].value != null) && (
               <p className="tax-footnote">Periods in another currency are only in the table. Choose CZK to compare them.</p>
             )}
           </>
         )}
 
-      <PriceChart ticker={row.ticker} tickerCurrency={row.nativeCurrency} displayCurrency={row.nativeCurrency} convert={convert} />
+      {/* Only once the trading currency is known, so the chart is not fetched twice. */}
+      {pricesPending
+        ? <div className="chart-placeholder">Loading chart…</div>
+        : (
+          <>
+            <h4>Share price, {tradingCurrency}</h4>
+            <PriceChart ticker={row.ticker} tickerCurrency={tradingCurrency} displayCurrency={tradingCurrency} convert={convert} />
+          </>
+        )}
 
       {periods.length > 0 && (
         <>

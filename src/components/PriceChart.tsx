@@ -120,13 +120,17 @@ export function PriceChart({ ticker, tickerCurrency, displayCurrency, convert }:
     if (!ticker) return
     setLoading(true)
     setError(null)
+    // A slower answer for an earlier ticker, range or currency must not replace a newer one.
+    let stale = false
     fetchHistory(ticker, RANGE_TO_YAHOO[range])
       .then(({ pts, currency }) => {
+        if (stale) return
         const factor = convert(1, currency ?? fallbackCurrency, displayCurrency)
         setData(factor === 1 ? pts : pts.map((p) => ({ ...p, price: p.price * factor })))
       })
-      .catch((e) => setError(e.message))
-      .finally(() => setLoading(false))
+      .catch((e) => { if (!stale) setError(e.message) })
+      .finally(() => { if (!stale) setLoading(false) })
+    return () => { stale = true }
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ticker, range, displayCurrency])
 

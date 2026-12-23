@@ -54,9 +54,11 @@ interface Mock {
   fxGate?: Promise<void>
   /** The live quote of a ticker: its currency, 'fails', or 'never' answers. */
   quote?: (ticker: string) => string
+  /** The same for the price histories of the charts and the figures, when they differ from the quote. */
+  history?: string
 }
 
-async function mock(page: Page, { positions = POSITIONS, reports = () => answer(), refusal, fxGate, quote = () => 'EUR' }: Mock = {}) {
+async function mock(page: Page, { positions = POSITIONS, reports = () => answer(), refusal, fxGate, quote = () => 'EUR', history }: Mock = {}) {
   const seen = { gets: 0, refreshes: 0, saved: [] as unknown[] }
   const server: Record<string, string> = {
     stock_tracker_portfolios: JSON.stringify([{ id: 'p1', name: 'Invented' }]),
@@ -74,7 +76,8 @@ async function mock(page: Page, { positions = POSITIONS, reports = () => answer(
     const now = Math.floor(Date.now() / 1000)
     const price = fx ? 25 : 40
     const ticker = new URL(route.request().url()).pathname.split('/').pop()!
-    const currency = fx ? 'CZK' : quote(ticker)
+    const isHistory = /range=(1y|5y)\b|interval=1wk/.test(route.request().url())
+    const currency = fx ? 'CZK' : (isHistory && history) || quote(ticker)
     if (currency === 'never') return
     if (currency === 'fails') return route.fulfill({ status: 500, json: {} })
     return route.fulfill({
@@ -651,4 +654,66 @@ test('the tax table on Positions keeps its look', async ({ page }) => {
   await expect(table).toBeAttached()
   expect(await style(table, 'border-collapse')).toEqual(['collapse'])
   expect(await style(table.locator('td').first(), 'border-right-width', 'background-color')).toEqual(['0px', 'rgba(0, 0, 0, 0)'])
+})
+
+test('price chart is in the trading currency even without a quote', async ({ page }) => {
+  // The lots are in EUR, the shares trade in JPY.
+  await mock(page, { quote: () => 'fails', history: 'JPY' })
+  await openReports(page)
+  await openCompany(page, 'Alpha Invented')
+  const chart = page.locator('.report-detail .chart-container')
+  await chart.locator('.recharts-area').hover()
+  await expect(chart.locator('.recharts-tooltip-wrapper')).toContainText('¥40.00')
+  await expect(page.getByRole('heading', { name: 'Share price, JPY' })).toBeVisible()
+})
+
+test.describe('west of UTC', () => {
+  test.use({ timezoneId: 'America/New_York' })
+
+  test('a headline keeps its own date', async ({ page }) => {
+    await mock(page, { reports: newsAnswer({ items: [headline] }) })
+    await openReports(page)
+    await openCompany(page, 'Alpha Invented')
+    await expect(page.locator('.report-news li')).toContainText('1 Dec 2026')
+  })
+})
+
+/** Period, five results, P/E, then the price. */
+const PRICE = 7
+const NOTHING = 'Nothing to draw for this figure. The table below says why.'
+
+for (const [history, cell, chartText] of [['never', '…', '…'], ['fails', 'no price', NOTHING]]) {
+  test(`prices that ${history === 'never' ? 'are still loading' : 'failed'} show in the table and instead of the chart`, async ({ page }) => {
+    await mock(page, { history })
+    await openReports(page)
+    await openCompany(page, 'Alpha Invented')
+    await expect(detailRows(page).first().locator('td').nth(PRICE)).toHaveText(cell)
+    await page.getByLabel('Figure').selectOption('price')
+    await expect(page.locator('.report-nothing')).toHaveText(chartText)
+    await expect(page.locator('.report-chart')).toHaveCount(0)
+  })
+}
+
+test('a figure no period has draws no chart', async ({ page }) => {
+  await mock(page)
+  await openReports(page)
+  await openCompany(page, 'Beta Invented Bank')
+  await page.getByLabel('Figure').selectOption('ebit')
+  await expect(page.locator('.report-nothing')).toHaveText(NOTHING)
+  await expect(page.locator('.report-chart')).toHaveCount(0)
+})
+
+test('my slice in CZK, and a period before the first purchase', async ({ page }) => {
+  await mock(page, { reports: withQuarters({ '2025-12-31': period(), '2019-12-31': period() }, {}) })
+  await openReports(page)
+  await openCompany(page, 'Alpha Invented')
+  await page.getByRole('button', { name: 'My slice' }).click()
+  await page.getByRole('button', { name: 'CZK', exact: true }).last().click()
+  await page.getByLabel('Figure').selectOption('earnings')
+  // 2 EUR a share, 10 shares held then, 25 CZK to the euro.
+  await expect(detailRows(page).first().locator('td').nth(4)).toHaveText('500.00')
+  await expect(detailRows(page).nth(1).locator('td').nth(4)).toHaveText('not held')
+  await expect(bars(page)).toHaveCount(1)
+  await bars(page).hover()
+  await expect(page.locator('.report-chart .pie-tooltip > div')).toHaveText(['500.00', 'Dec 2025'])
 })

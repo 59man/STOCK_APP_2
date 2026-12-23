@@ -25,6 +25,10 @@ export function ReportNote({ mark, note }: { mark: string; note: string }) {
   )
 }
 
+/** The rate or the price is still on its way, so saying it is missing would be premature. */
+export const isPending = (cell: Cell, ratesPending?: boolean, pricePending?: boolean) =>
+  (cell.gap === 'no-rate' && !!ratesPending) || (cell.gap === 'no-price' && !!pricePending)
+
 interface Props {
   cell: Cell
   figure: FigureId
@@ -41,7 +45,7 @@ export function ReportCell({ cell, figure, currency, ratesPending, pricePending 
     return cell.value < 0 ? <span className="loss">{text}</span> : <>{text}</>
   }
   const gap = cell.gap ?? 'no-data'
-  if ((gap === 'no-rate' && ratesPending) || (gap === 'no-price' && pricePending)) return <span className="muted">…</span>
+  if (isPending(cell, ratesPending, pricePending)) return <span className="muted">…</span>
   if (gap === 'split') return <ReportNote mark={GAP_TEXT[gap]} note="share count changed, possible split" />
   if (gap === 'doubtful') {
     const raw = cell.raw == null
