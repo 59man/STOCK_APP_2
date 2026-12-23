@@ -177,6 +177,66 @@ describe('parseNews', () => {
     expect(page(list).map((i) => i.date)).toEqual(['2025-12-02'])
   })
 
+  // Common ways a list is marked up: the date before the link, then after it.
+  const written = ['3.11.2025', '20.10.2025', '30.9.2025', '14.8.2025', '2.7.2025']
+  const iso = ['2025-11-03', '2025-10-20', '2025-09-30', '2025-08-14', '2025-07-02']
+  const a = (i) => `<a href="/${i}">Example headline number ${'abcde'[i]} about the results</a>`
+  const layouts = {
+    dashBr: (d, i) => `${d} &ndash; ${a(i)}<br>`,
+    spans: (d, i) => `<span>${d}</span> ${a(i)} `,
+    spansOnLines: (d, i) => `<span class="date-of-item">${d}</span>\n      ${a(i)}\n`,
+    li: (d, i) => `<li><span class="d">${d}</span><span class="badge">Press release</span>${a(i)}</li>`,
+    tr: (d, i) => `<tr><td class="x">${d}</td><td>${a(i)}</td></tr>`,
+    dl: (d, i) => `<dt>${d}</dt><dd>${a(i)}</dd>`,
+    cards: (d, i) => `<div class="card"><div class="top"><img src="x.png"><p>${d}</p></div>` +
+      `<div class="body"><h3>${a(i)}</h3></div></div>`,
+    p: (d, i) => `<p>${d} ${a(i)}</p>`,
+    afterSpans: (d, i) => `${a(i)} <span>${d}</span> `,
+    afterDashBr: (d, i) => `${a(i)} &ndash; ${d}<br>`,
+    afterLi: (d, i) => `<li>${a(i)}<div class="meta"><span>Press</span><span>${d}</span></div></li>`,
+    afterCards: (d, i) => `<article><h3>${a(i)}</h3><p>Some words of summary that go on for a while here.</p>` +
+      `<time>${d}</time></article>`,
+    afterH3: (d, i) => `<h3>${a(i)}</h3><p class="date">${d}</p>`,
+  }
+  const nav = '<div><a href="/nav">A long menu entry that is not any news</a></div>'
+  const head = '<p>Updated 22.12.2025</p>'
+  const foot = '<p>Terms valid from 1.1.2020</p>'
+  const around = {
+    nothing: ['', ''], nav: [nav, ''], navEnd: ['', nav], navBoth: [nav, nav],
+    header: [head, ''], footer: ['', foot], both: [head, foot],
+  }
+  const read = (layout, [open, close], n) =>
+    page(open + written.slice(0, n).map(layouts[layout]).join('') + close, '2025-12-31')
+      .map((item) => `${item.url.split('/').pop()} ${item.date}`)
+  const right = (n) => iso.slice(0, n).map((date, i) => `${i} ${date}`)
+
+  it.each(Object.keys(layouts))('layout %s: every date right, and never a wrong one', (layout) => {
+    for (const n of [1, 3, 5]) {
+      expect(read(layout, around.nothing, n)).toEqual(right(n))
+      for (const [name, wrap] of Object.entries(around)) {
+        const wrong = read(layout, wrap, n).filter((item) => !right(n).includes(item))
+        expect(wrong, `${name}, ${n} items`).toEqual([])
+      }
+    }
+  })
+
+  it('a line-break list keeps each headline its own date', () => {
+    const list = written.slice(0, 3).map(layouts.dashBr).join('')
+    expect(page(list).map((i) => i.date)).toEqual(iso.slice(0, 3))
+  })
+
+  it.each([
+    ['beside the link', `<p>Part 3</p><p>November 2025</p><a href="/a">${HEADLINE}</a>`],
+    ['in the link text', `<a href="/a"><p>${HEADLINE}, part 3</p><p>November 2025</p></a>`],
+    ['around an image', `<p>Part 3<img src="x.png">November 2025</p><a href="/a">${HEADLINE}</a>`],
+  ])('does not build a date across elements: %s', (_, body) => {
+    expect(page(body)).toEqual([])
+  })
+
+  it('gives nothing when both sides are equally likely', () => {
+    expect(page(`<p>3.11.2025</p><a href="/a">${HEADLINE}</a><p>2.11.2025</p>`)).toEqual([])
+  })
+
   const MB2 = 2 * 1024 * 1024
   const fill = (part) => part.repeat(Math.ceil(MB2 / part.length))
   it.each([
@@ -186,6 +246,7 @@ describe('parseNews', () => {
     ['unclosed items', '<rss ><item><title>'], ['unclosed feed tags', '<rss ><item><link </item>'],
     ['many links', `<a href=/a>${HEADLINE}</a> 1.1.2025 `], ['one long title', '-'], ['spaces', ' '],
     ['digits', '1. '], ['entities', '&#'],
+    ['many tags around dates', `1.1.2025${'<i></i>'.repeat(28)}<a href=/a>${HEADLINE}</a>`],
   ])('a hostile 2 MB page is quick: %s', (_, part) => {
     const text = part === '-' ? `<a href="/a">${fill(part)}x</a>` : part === '<a x' ? `<a ${fill('x')}` : fill(part)
     const started = Date.now()

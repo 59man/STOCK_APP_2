@@ -106,8 +106,35 @@ function feedItems(text, baseUrl) {
   return items
 }
 
-// Reads a page once. flat is the page without comments, scripts and styles, its tags blanked out,
-// so distances stay those of the HTML and no date is read from an attribute.
+// What a tag leaves behind in a page. It is not white space, so no date is built across it, and the
+// kind lets dates be weighed by the page's structure.
+const OPEN = '\x01'
+const CLOSE = '\x02'
+const LINE = '\x03' // br, hr
+const VOID = '\x04' // holds nothing: img and the like
+const MARKS = /[\x01-\x04]/g
+const EMPTY_ELEMENTS = /^(area|base|col|embed|img|input|link|meta|source|track|wbr)$/
+
+function mark(slash, name, attrs) {
+  if (name === 'br' || name === 'hr') return LINE
+  if (EMPTY_ELEMENTS.test(name) || attrs.endsWith('/')) return VOID
+  return slash ? CLOSE : OPEN
+}
+
+// How many element borders lie between a date and a link. What opens and closes in between is free.
+function borders(between) {
+  let open = 0
+  let count = 0
+  for (const char of between) {
+    if (char === OPEN) open++
+    else if (char === LINE || (char === CLOSE && !open)) count++
+    else if (char === CLOSE) open--
+  }
+  return count + open
+}
+
+// Reads a page once. flat is the page without comments, scripts and styles, each tag blanked to a
+// mark and spaces, so lengths stay those of the HTML and no date is read from an attribute.
 function scanPage(html, baseUrl) {
   const parts = []
   const links = []
@@ -147,7 +174,7 @@ function scanPage(html, baseUrl) {
       const value = slash ? null : attribute(attrs, 'datetime')
       if (slash) inTime = false
       if (value) {
-        text(` ${value} `)
+        text(`${OPEN}${value} `)
         inTime = true
         continue
       }
@@ -158,7 +185,7 @@ function scanPage(html, baseUrl) {
       /^application\/(rss|atom)\+xml$/i.test(attribute(attrs, 'type') ?? '')) {
       feedUrl = webAddress(attribute(attrs, 'href'), baseUrl)
     }
-    text(' '.repeat(tag.length))
+    text(mark(slash, name, attrs) + ' '.repeat(tag.length - 1))
     if (name === 'a' && slash && link) {
       links.push({ ...link, end: length })
       link = null
@@ -168,16 +195,41 @@ function scanPage(html, baseUrl) {
   return { flat: parts.join(''), links, feedUrl }
 }
 
+// White space and marks to one character: a mark if there was one.
+const squash = (text) => text
+  .replace(/[\s\x01-\x04]+/g, (run) => (run.search(MARKS) < 0 ? ' ' : VOID))
+  .replace(/^[ \x04]|[ \x04]$/g, '')
+
+// One answer for the whole page to where its dates stand. A date inside a headline is often about
+// something else, so links are counted, not trusted one by one. No clear answer: null, no guess.
+function datePlace(all) {
+  const votes = { text: 0, before: 0, after: 0 }
+  const found = { text: 0, before: 0, after: 0 }
+  for (const dates of all) {
+    for (const place in dates) if (dates[place]) found[place]++
+    const { text, before, after } = dates
+    if (text) votes.text++
+    if (before && (!after || before.borders < after.borders)) votes.before++
+    if (after && (!before || after.borders < before.borders)) votes.after++
+  }
+  const rank = (a, b) => votes[b] - votes[a] || found[b] - found[a]
+  const [first, second] = Object.keys(votes).sort(rank)
+  return rank(first, second) < 0 ? first : null
+}
+
 const MIN_TITLE = 30
 const MAX_DISTANCE = 400
 const LONGEST_DATE = 80
 const EDGE = /^[\s|•·,:;–—-]+|[\s|•·,:;–—-]+$/g
 
 function pageItems(html, baseUrl) {
-  const { flat, links, feedUrl } = scanPage(html.replaceAll('&nbsp;', ' '), baseUrl)
+  const { flat, links, feedUrl } = scanPage(html.replace(MARKS, ' ').replaceAll('&nbsp;', ' '), baseUrl)
   const long = links
     // 1000 is far above any headline and keeps the patterns below cheap.
-    .map((l) => ({ ...l, text: collapse(decode(flat.slice(l.start, l.end))).slice(0, 1000) }))
+    .map((l) => {
+      const marked = squash(decode(flat.slice(l.start, l.end))).slice(0, 1000)
+      return { ...l, marked, text: marked.replace(MARKS, ' ') } // same length, so dates line up
+    })
     .filter((l) => l.text.length >= MIN_TITLE)
 
   long.forEach((l, i) => {
@@ -185,21 +237,17 @@ function pageItems(html, baseUrl) {
     const to = Math.min(long[i + 1]?.start ?? flat.length, l.end + MAX_DISTANCE + LONGEST_DATE)
     const before = findDates(flat.slice(from, l.start)).at(-1)
     const after = findDates(flat.slice(l.end, to))[0]
-    l.dates = { text: findDates(l.text)[0] }
-    if (before && l.start - from - before.end <= MAX_DISTANCE) l.dates.before = { ...before, away: l.start - from - before.end }
-    if (after && after.index <= MAX_DISTANCE) l.dates.after = { ...after, away: after.index }
+    l.dates = { text: findDates(l.marked)[0] }
+    if (before) {
+      const between = flat.slice(from + before.end, l.start)
+      if (between.length <= MAX_DISTANCE) l.dates.before = { ...before, borders: borders(between) }
+    }
+    if (after && after.index <= MAX_DISTANCE) {
+      l.dates.after = { ...after, borders: borders(flat.slice(l.end, l.end + after.index)) }
+    }
   })
 
-  // One answer for the whole page to where its dates stand. A date inside a headline is often
-  // about something else, so links are counted, not trusted one by one.
-  const votes = { text: 0, before: 0, after: 0 }
-  for (const { dates } of long) {
-    if (dates.text) votes.text++
-    const { before, after } = dates
-    if (before || after) votes[before && (!after || before.away <= after.away) ? 'before' : 'after']++
-  }
-  const place = Object.keys(votes).reduce((best, key) => (votes[key] > votes[best] ? key : best))
-
+  const place = datePlace(long.map((l) => l.dates))
   const items = long.map(({ href, text, dates }) => {
     const found = dates[place]
     const title = found && place === 'text'
