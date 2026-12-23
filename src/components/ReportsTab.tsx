@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import type { PortfolioRow } from '../types'
+import type { PortfolioRow, Quote } from '../types'
 import { useCompanyReports } from '../hooks/useCompanyReports'
 import { buildCompanyFigures, CompanyReport, FigureId, ReportView } from '../utils/companyReports'
 import { fetchFxHistory, fxHistCache } from '../utils/chartHistory'
@@ -8,6 +8,8 @@ import { ReportCell, ReportNote } from './ReportCell'
 
 interface Props {
   rows: PortfolioRow[]
+  /** Keyed by upper-case ticker. The row's own price is not live for a sold or unquoted holding. */
+  quotes: Map<string, Quote>
   convert: (amount: number, from: string, to: string) => number
 }
 
@@ -51,7 +53,7 @@ function useRates(currencies: (string | null | undefined)[]) {
   return { rates: Object.fromEntries(fxHistCache), pending: loaded !== key }
 }
 
-export function ReportsTab({ rows }: Props) {
+export function ReportsTab({ rows, quotes }: Props) {
   const { answer, status, refresh } = useCompanyReports()
   const [view, setView] = useState<ReportView>('company')
   const [czk, setCzk] = useState(false)
@@ -60,13 +62,14 @@ export function ReportsTab({ rows }: Props) {
     .filter((r) => r.type === 'stock')
     .map((row) => {
       const ticker = row.ticker.trim().toUpperCase()
-      const livePrice = !row.loading && row.currentPrice > 0 ? row.currentPrice : null
-      return { row, ticker, livePrice, report: answer?.companies[ticker] }
+      const found = quotes.get(row.ticker.toUpperCase())
+      const quote = found && found.price > 0 ? found : undefined
+      return { row, ticker, quote, report: answer?.companies[ticker] }
     })
   const listed = stocks.filter((s) => hasFigures(s.report))
 
-  const { rates, pending } = useRates(listed.flatMap(({ row, report }) => [
-    row.currency,
+  const { rates, pending } = useRates(listed.flatMap(({ quote, report }) => [
+    quote?.currency,
     ...Object.values(report!.annual).map((p) => p.currency),
     ...Object.values(report!.quarterly).map((p) => p.currency),
   ]))
@@ -123,29 +126,41 @@ export function ReportsTab({ rows }: Props) {
               </tr>
             </thead>
             <tbody>
-              {listed.map(({ row, ticker, livePrice, report }) => {
+              {listed.map(({ row, ticker, quote, report }) => {
                 const { latestYear, peNow, lender } = buildCompanyFigures({
                   report: report!, lots: row.positions, view, czk, today, rates,
-                  prices: [], priceCurrency: null, livePrice, livePriceCurrency: row.currency,
+                  prices: [], priceCurrency: null,
+                  livePrice: quote?.price ?? null, livePriceCurrency: quote?.currency ?? null,
                 })
                 return (
                   <tr key={ticker}>
                     <td>
-                      {row.name}
-                      {report!.error && report!.checkedAt && (
-                        <span className="name">last checked {day(report!.checkedAt)}</span>
-                      )}
+                      <div className="report-name">
+                        {row.name}
+                        {report!.error && report!.checkedAt && (
+                          <span className="name">last checked {day(report!.checkedAt)}</span>
+                        )}
+                      </div>
                     </td>
                     <td>
                       {latestYear
-                        ? [month(latestYear.end), latestYear.currency].filter(Boolean).join(' · ')
+                        ? [month(latestYear.end), czk ? 'CZK' : latestYear.currency].filter(Boolean).join(' · ')
                         : <span className="muted">no data</span>}
                     </td>
                     {FIGURES.map(({ id }) => {
                       const cell = id === 'pe' ? peNow : latestYear?.cells[id] ?? { value: null, gap: 'no-data' as const, raw: null }
                       return (
                         <td key={id} title={id === 'pe' && peNow.basis ? PE_BASIS[peNow.basis] : undefined}>
-                          <ReportCell cell={cell} figure={id} ratesPending={pending} />
+                          <ReportCell
+                            cell={cell}
+                            figure={id}
+                            currency={latestYear?.currency}
+                            ratesPending={pending}
+                            pricePending={id === 'pe' && row.loading && !quote}
+                          />
+                          {id === 'pe' && peNow.basis === 'year' && (peNow.value != null || peNow.gap === 'loss') && (
+                            <> <span className="report-basis">latest year</span></>
+                          )}
                           {id === 'operatingCashFlow' && lender && (
                             <ReportNote mark="ⓘ" note="For banks and lenders, cash flow mostly shows deposits and loans moving." />
                           )}
@@ -158,6 +173,11 @@ export function ReportsTab({ rows }: Props) {
             </tbody>
           </table>
         </div>
+      )}
+      {listed.length > 0 && (
+        <p className="tax-footnote">
+          P/E uses the live price and the last four quarters, or the latest year where marked. EBITDA, EPS, P/E and free cash flow are calculated.
+        </p>
       )}
       {view === 'slice' && listed.length > 0 && (
         <p className="tax-footnote">My slice: latest full year at the shares you own today</p>

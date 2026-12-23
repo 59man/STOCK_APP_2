@@ -1201,10 +1201,18 @@ input::placeholder { color: var(--faint); }
 .view-switch { align-self: flex-start; width: fit-content; margin-bottom: 12px; }
 .reports-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .reports-checked { margin-left: auto; font-size: 12px; }
-.reports-refresh { border: 1px solid var(--border); border-radius: var(--radius-sm); }
+.pie-group-btn.reports-refresh { border: 1px solid var(--border); border-radius: var(--radius-sm); }
 .reports-refresh:disabled { opacity: 0.5; cursor: default; }
 .reports-view > p { margin-top: 10px; }
-.report-note { display: inline-block; margin-left: 4px; vertical-align: top; }
-.report-note summary { cursor: pointer; list-style: none; color: var(--muted); text-decoration: underline dotted; }
-.report-note summary::-webkit-details-marker { display: none; }
-.report-note span { display: block; width: 180px; white-space: normal; font-family: var(--font); font-size: 11px; color: var(--text-2); }
+.report-note { background: none; border: none; padding: 0; margin-left: 4px; font: inherit; color: var(--muted); text-decoration: underline dotted; cursor: pointer; }
+/* width 0 + min-width 100%: the note takes the column's width instead of widening it. */
+.report-note-text { display: block; width: 0; min-width: 100%; white-space: normal; font-family: var(--font); font-size: 11px; color: var(--text-2); }
+.report-basis { font-family: var(--font); font-size: 10px; color: var(--muted); }
+/* Company names stay put while the figures scroll sideways. */
+.reports-view .tax-table :is(th, td):first-child { position: sticky; left: 0; z-index: 1; }
+.reports-view .tax-table td:first-child { background: var(--bg); }
+.reports-view .tax-table tbody tr:hover td:first-child { background: linear-gradient(var(--hover), var(--hover)), var(--bg); }
+.report-name { width: max-content; max-width: 240px; white-space: normal; overflow-wrap: break-word; }
+@media (max-width: 640px) {
+  .report-name { max-width: 100px; }
+}

@@ -47,12 +47,14 @@ const answer = (over: object = {}) => ({
 interface Mock {
   positions?: object[]
   /** What GET /api/reports answers, called once per request; null answers 500. */
-  reports?: (asked: number) => object | null
+  reports?: (asked: number) => object | null | Promise<object>
   /** Holds the FX history back until it resolves. */
   fxGate?: Promise<void>
+  /** The live quote of a ticker: its currency, 'fails', or 'never' answers. */
+  quote?: (ticker: string) => string
 }
 
-async function mock(page: Page, { positions = POSITIONS, reports = () => answer(), fxGate }: Mock = {}) {
+async function mock(page: Page, { positions = POSITIONS, reports = () => answer(), fxGate, quote = () => 'EUR' }: Mock = {}) {
   const seen = { gets: 0, refreshes: 0 }
   const server: Record<string, string> = {
     stock_tracker_portfolios: JSON.stringify([{ id: 'p1', name: 'Invented' }]),
@@ -69,16 +71,20 @@ async function mock(page: Page, { positions = POSITIONS, reports = () => answer(
     if (fx && fxGate && route.request().url().includes('period1')) await fxGate
     const now = Math.floor(Date.now() / 1000)
     const price = fx ? 25 : 40
+    const ticker = new URL(route.request().url()).pathname.split('/').pop()!
+    const currency = fx ? 'CZK' : quote(ticker)
+    if (currency === 'never') return
+    if (currency === 'fails') return route.fulfill({ status: 500, json: {} })
     return route.fulfill({
       json: { chart: { result: [{
-        meta: { currency: fx ? 'CZK' : 'EUR', regularMarketPrice: price, previousClose: price, regularMarketTime: now, gmtoffset: 0 },
+        meta: { currency, regularMarketPrice: price, previousClose: price, regularMarketTime: now, gmtoffset: 0 },
         timestamp: [Date.parse('2025-12-31') / 1000, now],
         indicators: { quote: [{ close: [price, price] }] },
       }] } },
     })
   })
-  await page.route('**/api/reports', (route) => {
-    const body = reports(seen.gets++)
+  await page.route('**/api/reports', async (route) => {
+    const body = await reports(seen.gets++)
     return body ? route.fulfill({ json: body }) : route.fulfill({ status: 500, json: { error: 'down' } })
   })
   await page.route('**/api/reports/refresh', (route) => {
@@ -104,7 +110,7 @@ for (const vp of VIEWPORTS) {
     test('neither the page nor a cell overflows', async ({ page }) => {
       await mock(page)
       await openReports(page)
-      await expect(cells(page, 'Alpha Invented').nth(PE)).toHaveText('20.0')
+      await expect(cells(page, 'Alpha Invented').nth(PE)).toHaveText('20.0 latest year')
       const found = await page.evaluate(() => ({
         sideways: document.documentElement.scrollWidth - document.documentElement.clientWidth,
         clipped: [...document.querySelectorAll('td, th, .pie-group-btn, .portfolio-tab')]
@@ -151,10 +157,10 @@ test('a lender explains its cash flow to keyboard and touch', async ({ page }) =
   await openReports(page)
   const note = page.getByText('For banks and lenders, cash flow mostly shows deposits and loans moving.')
   await expect(note).toBeHidden()
-  await cells(page, 'Beta Invented Bank').nth(OPERATING).locator('summary').focus()
+  await cells(page, 'Beta Invented Bank').nth(OPERATING).getByRole('button').focus()
   await page.keyboard.press('Enter')
   await expect(note).toBeVisible()
-  await expect(row(page, 'Alpha Invented').locator('summary')).toHaveCount(0)
+  await expect(row(page, 'Alpha Invented').getByRole('button')).toHaveCount(0)
 })
 
 test('a figure hidden by a likely split says why', async ({ page }) => {
@@ -164,8 +170,8 @@ test('a figure hidden by a likely split says why', async ({ page }) => {
   })
   await openReports(page)
   const eps = cells(page, 'Alpha Invented').nth(EPS)
-  await expect(eps.locator('summary')).toHaveText('split?')
-  await eps.locator('summary').click()
+  await expect(eps.getByRole('button')).toHaveText('split?')
+  await eps.getByRole('button').click()
   await expect(eps.getByText('share count changed, possible split')).toBeVisible()
 })
 
@@ -187,6 +193,7 @@ test('CZK waits for the rate instead of saying there is none', async ({ page }) 
   await openReports(page)
   await page.getByRole('button', { name: 'CZK', exact: true }).last().click()
   await expect(cells(page, 'Alpha Invented').nth(EARNINGS)).toHaveText('…')
+  await expect(cells(page, 'Alpha Invented').nth(YEAR)).toHaveText('Dec 2025 · CZK')
   release()
   await expect(cells(page, 'Alpha Invented').nth(EARNINGS)).toHaveText('50.00M')
 })
@@ -237,7 +244,7 @@ test('polling stops when the view closes', async ({ page }) => {
 })
 
 test('a failed request keeps the last answer on screen', async ({ page }) => {
-  await mock(page, { reports: (asked) => (asked === 0 ? answer({ running: true }) : null) })
+  await mock(page, { reports: (asked) => (asked < 2 ? answer({ running: true }) : null) })
   await openReports(page)
   await expect(page.getByText('Could not reach the server for company figures.')).toBeVisible({ timeout: 10_000 })
   await expect(row(page, 'Alpha Invented')).toBeVisible()
@@ -275,4 +282,110 @@ test('refresh asks the server and picks up the new figures', async ({ page }) =>
   running = false
   await expect(cells(page, 'Alpha Invented').nth(REVENUE)).toHaveText('123.00M', { timeout: 10_000 })
   await expect(page.getByText('checked 22 Dec 2026')).toBeVisible()
+})
+
+test('a sold holding gets its P/E from the live quote, not the sale price', async ({ page }) => {
+  const sold = lot('s1', 'AAA.XX', 'Alpha Invented', { sellPrice: 60, sellDate: '2021-01-04' })
+  await mock(page, { positions: [sold], quote: () => 'USD' })
+  await openReports(page)
+  // 40 live over an EPS of 2; the sale at 60 would give 30.0. Both rates are 25 CZK.
+  await expect(cells(page, 'Alpha Invented').nth(PE)).toHaveText('20.0 latest year')
+})
+
+test('a holding whose quote fails has no P/E, not one made from the buy price', async ({ page }) => {
+  await mock(page, { quote: (ticker) => (ticker === 'BBB.XX' ? 'fails' : 'EUR') })
+  await openReports(page)
+  await expect(cells(page, 'Alpha Invented').nth(PE)).toHaveText('20.0 latest year')
+  await expect(cells(page, 'Beta Invented Bank').nth(PE)).toHaveText('no price')
+})
+
+test('P/E waits for a quote that is still loading', async ({ page }) => {
+  await mock(page, { quote: () => 'never' })
+  await openReports(page)
+  await expect(cells(page, 'Alpha Invented').nth(PE)).toHaveText('…')
+})
+
+test('a P/E over four quarters is unmarked, and a footnote says what P/E uses', async ({ page }) => {
+  const quarterly = Object.fromEntries(['2025-12-31', '2026-03-31', '2026-06-30', '2026-09-30']
+    .map((end) => [end, period({ earnings: 0.5e6 })]))
+  await mock(page, {
+    reports: () => answer({ companies: { 'AAA.XX': company({ '2025-12-31': period() }, { quarterly }) } }),
+  })
+  await openReports(page)
+  await expect(cells(page, 'Alpha Invented').nth(PE)).toHaveText('20.0')
+  await expect(page.getByText('P/E uses the live price and the last four quarters, or the latest year where marked. EBITDA, EPS, P/E and free cash flow are calculated.')).toBeVisible()
+})
+
+test('Refresh is bordered on all sides', async ({ page }) => {
+  await mock(page)
+  await openReports(page)
+  await expect(page.locator('.reports-refresh')).toHaveCSS('border-right-width', '1px')
+})
+
+test('a slow first answer does not undo a refresh', async ({ page }) => {
+  let release = () => {}
+  const gate = new Promise<void>((r) => { release = r })
+  const seen = await mock(page, {
+    reports: () => (seen.refreshes === 0
+      ? gate.then(() => answer())
+      : answer({ running: true, companies: { 'AAA.XX': company({ '2025-12-31': period({ revenue: 123e6 }) }) } })),
+  })
+  await openReports(page)
+  await page.locator('.reports-refresh').click()
+  await expect(cells(page, 'Alpha Invented').nth(REVENUE)).toHaveText('123.00M')
+
+  const late = page.waitForEvent('requestfinished', (r) => r.url().endsWith('/api/reports'))
+  release()
+  await late
+  await page.waitForTimeout(500)
+  await expect(cells(page, 'Alpha Invented').nth(REVENUE)).toHaveText('123.00M')
+  await expect(page.locator('.reports-refresh')).toBeDisabled()
+})
+
+/** Right edge of the cell's first text, which is the figure or gap word itself. */
+const figureRight = (page: Page, name: string, column: number) =>
+  cells(page, name).nth(column).evaluate((td) => {
+    const range = document.createRange()
+    range.selectNodeContents(document.createTreeWalker(td, NodeFilter.SHOW_TEXT).nextNode()!)
+    return range.getBoundingClientRect().right
+  })
+
+for (const width of [360, 1440]) {
+  test(`an open note leaves the figure in its column at ${width}`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 800 })
+    await mock(page)
+    await openReports(page)
+    await expect(cells(page, 'Beta Invented Bank').nth(PE)).toHaveText('20.0 latest year')
+    const mark = cells(page, 'Beta Invented Bank').nth(OPERATING).getByRole('button')
+    await mark.scrollIntoViewIfNeeded()
+    const before = await figureRight(page, 'Beta Invented Bank', OPERATING)
+    await mark.click()
+    await expect(mark).toHaveAttribute('aria-expanded', 'true')
+    expect(await figureRight(page, 'Beta Invented Bank', OPERATING)).toBeCloseTo(before, 0)
+    const note = await page.getByText('For banks and lenders').boundingBox()
+    expect(note!.y, 'note is below its mark').toBeGreaterThanOrEqual((await mark.boundingBox())!.y + 10)
+  })
+}
+
+test('on a phone the company names stay while the figures scroll', async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 780 })
+  const long = 'Alpha Invented Holding Company of the Northern Provinces'
+  await mock(page, { positions: [lot('a1', 'AAA.XX', long)] })
+  await openReports(page)
+  await expect(cells(page, long).nth(PE)).toHaveText('20.0 latest year')
+  const edges = () => page.locator('.reports-view .tax-table-wrap').evaluate((wrap) => {
+    const box = (i: number) => wrap.querySelector('tbody tr')!.children[i].getBoundingClientRect()
+    return { left: wrap.getBoundingClientRect().left, right: wrap.getBoundingClientRect().right, name: box(0), revenue: box(2) }
+  })
+  const start = await edges()
+  expect(start.revenue.left).toBeGreaterThanOrEqual(start.name.right - 1)
+  expect(start.revenue.right, 'a figure column fits beside the names').toBeLessThanOrEqual(start.right + 1)
+
+  await page.locator('.reports-view .tax-table-wrap').evaluate((wrap) => { wrap.scrollLeft = wrap.scrollWidth })
+  const end = await edges()
+  expect(end.name.left).toBeCloseTo(end.left, 0)
+  // Solid, on hover too, so the figures passing underneath do not show through.
+  await row(page, long).hover()
+  const background = await cells(page, long).nth(0).evaluate((td) => getComputedStyle(td).backgroundColor)
+  expect(background).toMatch(/^rgb\(/)
 })

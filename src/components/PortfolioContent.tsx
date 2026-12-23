@@ -142,7 +142,7 @@ export function PortfolioContent({ portfolioId, displayCurrency, convert, timeZo
 
       {view === 'reports' ? (
         <ErrorBoundary>
-          <ReportsTab rows={rows} convert={convert} />
+          <ReportsTab rows={rows} quotes={quotes} convert={convert} />
         </ErrorBoundary>
       ) : (
         <>

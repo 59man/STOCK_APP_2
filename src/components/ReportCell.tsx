@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import { Cell, FigureId, formatAmount, Gap } from '../utils/companyReports'
 
 const GAP_TEXT: Record<Gap, string> = {
@@ -11,24 +12,38 @@ const GAP_TEXT: Record<Gap, string> = {
   split: 'split?',
 }
 
-/** A short mark that opens its explanation on click, tap or Enter. */
+/** A short mark that opens its explanation below it on click, tap or Enter. */
 export function ReportNote({ mark, note }: { mark: string; note: string }) {
+  const [open, setOpen] = useState(false)
   return (
-    <details className="report-note">
-      <summary title={note}>{mark}</summary>
-      <span>{note}</span>
-    </details>
+    <>
+      <button type="button" className="report-note" title={note} aria-expanded={open} onClick={() => setOpen(!open)}>
+        {mark}
+      </button>
+      {open && <span className="report-note-text">{note}</span>}
+    </>
   )
 }
 
-/** ratesPending: the rate is still on its way, so "no rate" would be premature. */
-export function ReportCell({ cell, figure, ratesPending }: { cell: Cell; figure: FigureId; ratesPending?: boolean }) {
+interface Props {
+  cell: Cell
+  figure: FigureId
+  /** The period's own currency, which the raw value of a doubtful figure is in. */
+  currency?: string | null
+  /** The rate or quote is still on its way, so "no rate" or "no price" would be premature. */
+  ratesPending?: boolean
+  pricePending?: boolean
+}
+
+export function ReportCell({ cell, figure, currency, ratesPending, pricePending }: Props) {
   if (cell.value != null) return <>{figure === 'pe' ? cell.value.toFixed(1) : formatAmount(cell.value)}</>
   const gap = cell.gap ?? 'no-data'
-  if (gap === 'no-rate' && ratesPending) return <span className="muted">…</span>
+  if ((gap === 'no-rate' && ratesPending) || (gap === 'no-price' && pricePending)) return <span className="muted">…</span>
   if (gap === 'split') return <ReportNote mark={GAP_TEXT[gap]} note="share count changed, possible split" />
   if (gap === 'doubtful') {
-    const raw = cell.raw == null ? '' : ` (source value: ${formatAmount(cell.raw)})`
+    const raw = cell.raw == null
+      ? ''
+      : ` (source value, whole company: ${[formatAmount(cell.raw), currency].filter(Boolean).join(' ')})`
     return <ReportNote mark={GAP_TEXT[gap]} note={`source value looks wrong${raw}`} />
   }
   return <span className="muted">{GAP_TEXT[gap]}</span>
