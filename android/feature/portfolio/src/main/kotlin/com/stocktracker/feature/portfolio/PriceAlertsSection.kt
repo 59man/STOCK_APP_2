@@ -122,7 +122,7 @@ internal fun PriceAlertsContent(alerts: List<PriceAlert>, onAdd: () -> Unit, onD
 private fun AddAlertDialog(currentPrice: Double, currency: String, onDismiss: () -> Unit, onConfirm: (Boolean, Double) -> Unit) {
     var above by remember { mutableStateOf(true) }
     var text by remember { mutableStateOf(String.format(java.util.Locale.US, "%.2f", currentPrice)) }
-    val threshold = text.replace(',', '.').toDoubleOrNull()?.takeIf { it > 0 }
+    val threshold = parseDecimal(text)?.takeIf { it > 0 }
     AppDialog(
         onDismissRequest = onDismiss,
         title = { Text("New price alert") },

@@ -75,6 +75,23 @@ class LayoutMatrixTest(
     }
 
     @Test
+    fun lotCard_isNeverClipped() {
+        applyConfig()
+        composeTestRule.setContent {
+            StockTrackerTheme {
+                LotCard(
+                    lot = fakePosition(quantity = 1234.5678, buyPrice = 43_210.67, currency = "CZK", broker = "Trading 212", sellPrice = 1_234.5, sellDate = "2026-09-23"),
+                    pnl = com.stocktracker.core.calc.LotPnl(-1_234_567.89, -97.1), pnlCurrency = "CZK",
+                    onEdit = {}, onCopy = {}, onDelete = {},
+                )
+            }
+        }
+        composeTestRule.assertNoClippedText()
+        for (action in listOf("Delete", "Copy", "Edit")) composeTestRule.assertTextNotTruncated(action)
+        composeTestRule.assertTextNotTruncated("-1,234,567.89 CZK")
+    }
+
+    @Test
     fun sortChips_areNeverClipped() {
         applyConfig()
         composeTestRule.setContent {

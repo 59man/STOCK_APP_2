@@ -1,7 +1,9 @@
 package com.stocktracker.core.designsystem.components
 
+import android.view.WindowManager
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -12,8 +14,12 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ProvideTextStyle
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.DialogWindowProvider
 import com.stocktracker.core.designsystem.ComponentRadius
 import com.stocktracker.core.designsystem.Spacing
 
@@ -30,9 +36,20 @@ fun AppDialog(
     confirmButton: @Composable () -> Unit,
     modifier: Modifier = Modifier,
     dismissButton: (@Composable () -> Unit)? = null,
-    text: (@Composable () -> Unit)? = null,
+    dismissOnClickOutside: Boolean = true,
+    text: (@Composable ColumnScope.() -> Unit)? = null,
 ) {
-    Dialog(onDismissRequest = onDismissRequest) {
+    Dialog(
+        onDismissRequest = onDismissRequest,
+        properties = DialogProperties(dismissOnClickOutside = dismissOnClickOutside),
+    ) {
+        // Shrinks the dialog above the keyboard, which otherwise covers its buttons. Not done with
+        // decorFitsSystemWindows = false + imePadding(): a text field then never idles in Robolectric.
+        val window = (LocalView.current.parent as? DialogWindowProvider)?.window
+        SideEffect {
+            @Suppress("DEPRECATION")
+            window?.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
+        }
         Surface(
             modifier = modifier.fillMaxWidth(),
             shape = RoundedCornerShape(ComponentRadius.dialog),
