@@ -1196,3 +1196,15 @@ input::placeholder { color: var(--faint); }
   border-radius: var(--radius-sm); padding: 4px 8px; font-size: 12px; min-height: 28px;
 }
 .div-calendar summary .muted { font-weight: 400; font-size: 12px; }
+
+/* Positions | Reports switch and the Reports view */
+.view-switch { align-self: flex-start; width: fit-content; margin-bottom: 12px; }
+.reports-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.reports-checked { margin-left: auto; font-size: 12px; }
+.reports-refresh { border: 1px solid var(--border); border-radius: var(--radius-sm); }
+.reports-refresh:disabled { opacity: 0.5; cursor: default; }
+.reports-view > p { margin-top: 10px; }
+.report-note { display: inline-block; margin-left: 4px; vertical-align: top; }
+.report-note summary { cursor: pointer; list-style: none; color: var(--muted); text-decoration: underline dotted; }
+.report-note summary::-webkit-details-marker { display: none; }
+.report-note span { display: block; width: 180px; white-space: normal; font-family: var(--font); font-size: 11px; color: var(--text-2); }
