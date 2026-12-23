@@ -150,7 +150,7 @@ it('drops a date after tomorrow')               // an event, not news
 ```
 
 - [ ] **Step 2:** `npx vitest run server/reportsParsers.test.js`. Expected: FAIL.
-- [ ] **Step 3: Implement.** Page rule: remove `script` and `style`, replace `<time datetime="X">` with its value, and take links whose text has at least 30 characters. Decide once per page where its dates stand: in the link text, before the link or after it. Count the links with a date in their text. Then let each link vote for the nearer date beside it, measured in raw HTML characters, at most 400 away and not past the neighbouring link of 30 or more characters. The largest count wins, ties in the order text, before, after, and only that place is read. A date is cut from the title only when the text won. Titles are cut at 200 characters. This rule was tried on real pages on 2026-12-23; letting a date in the title win gave wrong dates there. Item links resolve against `baseUrl` and must be `http` or `https`. `03/11/2025` is dropped because day and month cannot be told apart.
+- [ ] **Step 3: Implement.** Page rule: remove `script` and `style`, replace `<time datetime="X">` with its value, and take links whose text has at least 30 characters. Decide once per page where its dates stand: in the link text, before the link or after it. The page's structure decides, not the distance: each link with a date in its text counts for the text, and a date on one side counts if fewer element borders lie between it and the link than on the other side, at most 400 characters away and not past the neighbouring link of 30 or more characters. The place with the most counts wins, ties by how many links have a date there, and a page without a clear winner gives no items, because an unknown date is never guessed. A date is cut from the title only when the text won. Titles are cut at 200 characters. (Corrected during the build: the first rule measured characters and gave wrong dates on 108 of 273 invented pages; this one gave none, with the same result on the real pages.) Item links resolve against `baseUrl` and must be `http` or `https`. `03/11/2025` is dropped because day and month cannot be told apart.
 - [ ] **Step 4:** Same command. Expected: PASS.
 - [ ] **Step 5: Commit** `feat(server): read company figures and dated headlines`
 
@@ -325,7 +325,7 @@ test('refresh asks the server and picks up the new figures')                // r
 - [ ] **Step 2:** `npx playwright test tests/ui/reports.spec.ts`. Expected: FAIL.
 - [ ] **Step 3: Implement.**
   - The switch is the first thing `PortfolioContent` renders, using the existing `.pie-group-toggle` and `.pie-group-btn`. Positions stays the default. `AddPositionModal` renders in both views, and all hooks keep running. Wrap `ReportsTab` in `ErrorBoundary`.
-  - Rows are those of type `stock`, closed ones included. Live price is `row.currentPrice` in `row.currency`, or null when loading or not above zero.
+  - Rows are those of type `stock`, closed ones included. Live price is the quote itself (`quote.price` in `quote.currency`), or null when there is none; `row.currentPrice` can be a sale, buy or manual price.
   - The header shows when the figures were last checked and a Refresh button. With no company collected yet it reads "Collecting figures for the first time…" while running, else "No figures collected yet."
   - While `running`, ask again every 3 s. A failed request keeps the last answer on screen.
   - Table: `.tax-table` inside `.tax-table-wrap`, columns as in the spec's sketch. "Year to" also shows the currency, such as `Dec 2025 · EUR`. P/E is `peNow`, with its basis in the title. Click or Enter on a company opens its detail.
@@ -360,7 +360,7 @@ test('no headlines gives a link to the page')
 The overflow test from Task 7 also opens the detail at all five widths.
 
 - [ ] **Step 2:** `npx vitest run src/utils/reportPrices.test.ts; npx playwright test tests/ui/reports.spec.ts`. Expected: the new tests FAIL.
-- [ ] **Step 3: Implement.** Load the `dataviz` skill before writing the chart. One Recharts `BarChart` fed by `periodSlots`, `<select>` for the ten figures, Year or Quarter toggle. `PriceChart` gets `row.nativeCurrency` as both currencies. The table has periods as rows, newest first, and all ten figures. The two switches of the overview stay in force. The news address field sits under the headlines with a Save button.
+- [ ] **Step 3: Implement.** Load the `dataviz` skill before writing the chart. One Recharts `BarChart` fed by `periodSlots`, `<select>` for the ten figures, Year or Quarter toggle. `PriceChart` gets the currency of the loaded prices as both currencies, and `row.nativeCurrency` only if that is missing. The table has periods as rows, newest first, and all ten figures. The two switches of the overview stay in force. The news address field sits under the headlines with a Save button.
 - [ ] **Step 4:** Same commands and `npm run build`. Expected: PASS.
 - [ ] **Step 5: Commit** `feat(web): company detail with chart, figures and news`
 

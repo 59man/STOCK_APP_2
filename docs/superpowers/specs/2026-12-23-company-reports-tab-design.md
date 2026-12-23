@@ -255,6 +255,12 @@ box on narrow screens.
  No company figures: XXXX
 ```
 
+Asked for by the owner on 2026-12-23, after seeing the first version: colour and clearly visible lines
+between the columns, only in Reports, so the tables are easier to read. Results are blue `#3b82f6`,
+price is orange `#d97706`, cash flow is turquoise `#0ea5a0`, with a heavier line between the groups.
+Negative amounts and "loss" are red. Bars take the colour of their group. The Android tab uses the same
+three colours.
+
 ### Android
 
 A fourth bottom tab, `Reports`, between Portfolio and Settings. It shares the portfolio picked on the
@@ -320,6 +326,6 @@ tab in both apps, the routes, the storage file and the source's traps.
 
 ## Left to the builder
 
-Component split, chart colours within the existing theme, wording of empty states, the exact date
+Component split, wording of empty states, the exact date
 formats read from news pages, the length of pauses between requests, and whether the two switches are
 remembered.
