@@ -19,6 +19,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -59,6 +61,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -101,7 +104,7 @@ fun PortfolioListRoute(
     viewModel: PortfolioListViewModel = hiltViewModel(),
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
-    var showAddDialog by remember { mutableStateOf(false) }
+    var showAddDialog by rememberSaveable { mutableStateOf(false) }
 
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner) {
@@ -140,6 +143,13 @@ fun PortfolioListRoute(
             onDismiss = { showAddDialog = false },
             onAdded = { showAddDialog = false },
         )
+    } else if (showAddDialog && !uiState.isLoading && uiState.portfolios.isEmpty()) {
+        // A trade needs a portfolio. Once it exists, the branch above opens the add form.
+        AddPortfolioDialog(
+            onDismiss = { showAddDialog = false },
+            onConfirm = { name -> viewModel.onAction(PortfolioListAction.AddPortfolio(name)) },
+            hint = "Trades live in a portfolio. Name your first one, then add the trade.",
+        )
     }
 }
 
@@ -157,7 +167,7 @@ internal fun PortfolioListScreen(
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("Stock Tracker") },
+                title = { Text("Stock Tracker", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                 actions = {
                     LabelledAction(
                         icon = ImportIcon,
@@ -174,7 +184,10 @@ internal fun PortfolioListScreen(
             )
         },
         floatingActionButton = {
-            FloatingActionButton(onClick = onAddPosition) { Icon(Icons.Filled.Add, contentDescription = "Add position") }
+            // The empty state has its own "Add manually", which this would sit on top of.
+            if (uiState.rows.isNotEmpty()) {
+                FloatingActionButton(onClick = onAddPosition) { Icon(Icons.Filled.Add, contentDescription = "Add position") }
+            }
         },
     ) { padding ->
         Column(modifier = Modifier.padding(padding).fillMaxSize()) {
@@ -496,12 +509,13 @@ internal fun SortChips(uiState: PortfolioListUiState, onAction: (PortfolioListAc
 }
 
 @Composable
-private fun AddPortfolioDialog(onDismiss: () -> Unit, onConfirm: (String) -> Unit) {
+private fun AddPortfolioDialog(onDismiss: () -> Unit, onConfirm: (String) -> Unit, hint: String? = null) {
     var name by remember { mutableStateOf("") }
     com.stocktracker.core.designsystem.components.AppDialog(
         onDismissRequest = onDismiss,
         title = { Text("New portfolio") },
         text = {
+            hint?.let { Text(it, modifier = Modifier.padding(bottom = Spacing.sm)) }
             androidx.compose.material3.OutlinedTextField(
                 value = name,
                 onValueChange = { name = it },
@@ -737,7 +751,7 @@ private fun currencyBadgeColor(currency: String): Color = when (currency.upperca
  * a chart) was unreadable crammed into a list card on a phone. Re-derives the row from the same
  * ViewModel/uiState the list screen uses rather than passing PortfolioRow across navigation.
  */
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun PositionDetailRoute(
     ticker: String,
@@ -764,6 +778,8 @@ fun PositionDetailRoute(
         }
     }
     var editTarget by remember { mutableStateOf<com.stocktracker.core.model.Position?>(null) }
+    var copyLotId by rememberSaveable { mutableStateOf<String?>(null) }
+    var deleteIds by remember { mutableStateOf<List<String>?>(null) }
     var editTickerTarget by remember { mutableStateOf(false) }
     var sellTarget by remember { mutableStateOf(false) }
     var manualPriceTarget by remember { mutableStateOf(false) }
@@ -840,12 +856,12 @@ fun PositionDetailRoute(
                         AppButton(text = "Sell", onClick = { sellTarget = true }, variant = AppButtonVariant.Secondary)
                         AppButton(
                             text = "Delete",
-                            onClick = { row.ids.forEach { id -> viewModel.onAction(PortfolioListAction.DeletePosition(id)) }; onBack() },
+                            onClick = { deleteIds = row.ids },
                             variant = AppButtonVariant.Danger,
                         )
                     }
                 }
-                Row(modifier = Modifier.fillMaxWidth().padding(top = 12.dp), horizontalArrangement = Arrangement.End) {
+                FlowRow(modifier = Modifier.fillMaxWidth().padding(top = 12.dp), horizontalArrangement = Arrangement.End) {
                     if (logoStore.has(row.ticker)) {
                         AppButton(
                             text = "Reset logo",
@@ -869,7 +885,14 @@ fun PositionDetailRoute(
                 }
                 if (row.positions.isNotEmpty()) {
                     Column(Modifier.fillMaxWidth().padding(top = Spacing.md)) {
-                        LotListSection(positions = row.positions, onEdit = { lot -> editTarget = lot })
+                        LotListSection(
+                            row = row,
+                            displayCurrency = uiState.displayCurrency,
+                            rates = uiState.rates,
+                            onEdit = { lot -> editTarget = lot },
+                            onCopy = { lot -> copyLotId = lot.id },
+                            onDelete = { lot -> deleteIds = listOf(lot.id) },
+                        )
                     }
                 }
                 DividendSection(
@@ -908,6 +931,44 @@ fun PositionDetailRoute(
                     position = lot,
                     onDismiss = { editTarget = null },
                     onSave = { updated -> viewModel.onAction(PortfolioListAction.UpdatePosition(updated)); editTarget = null },
+                )
+            }
+
+            val copied = row.positions.firstOrNull { it.id == copyLotId }
+            if (copied != null && uiState.activePortfolioId != null) {
+                AddPositionDialog(
+                    portfolioId = uiState.activePortfolioId!!,
+                    onDismiss = { copyLotId = null },
+                    onAdded = { copyLotId = null },
+                    prefill = com.stocktracker.core.calc.copyAsNewTrade(copied, row, LocalDate.now().toString()) { amount, from, to ->
+                        com.stocktracker.core.calc.convert(amount, from, to, uiState.rates)
+                    },
+                )
+            }
+
+            deleteIds?.let { ids ->
+                val all = ids.size == row.positions.size
+                AppDialog(
+                    onDismissRequest = { deleteIds = null },
+                    title = { Text(if (all) "Delete ${row.ticker}?" else "Delete this trade?") },
+                    text = {
+                        Text(
+                            if (all) "This removes ${if (ids.size == 1) "its only trade" else "all ${ids.size} trades"} of ${row.name}. This cannot be undone."
+                            else "This removes one ${row.ticker} trade. This cannot be undone.",
+                        )
+                    },
+                    confirmButton = {
+                        AppButton(
+                            text = "Delete",
+                            onClick = {
+                                ids.forEach { id -> viewModel.onAction(PortfolioListAction.DeletePosition(id)) }
+                                deleteIds = null
+                                if (all) onBack()
+                            },
+                            variant = AppButtonVariant.Danger,
+                        )
+                    },
+                    dismissButton = { TextButton(onClick = { deleteIds = null }) { Text("Cancel") } },
                 )
             }
 
@@ -965,16 +1026,13 @@ internal fun DivTaxEditDialog(
     onDismiss: () -> Unit,
 ) {
     var text by remember { mutableStateOf(String.format(Locale.US, "%.1f", (currentRate ?: defaultRate) * 100)) }
-    val pct = text.toDoubleOrNull()
+    val pct = parseDecimal(text)
 
     AppDialog(
         onDismissRequest = onDismiss,
         title = { Text("Tax rate — $ticker $date") },
         text = {
-            androidx.compose.material3.OutlinedTextField(
-                value = text, onValueChange = { text = it },
-                label = { Text("Tax %") }, singleLine = true, modifier = Modifier.fillMaxWidth(),
-            )
+            DecimalField(text, { text = it }, "Tax %")
         },
         confirmButton = {
             TextButton(enabled = pct != null && pct in 0.0..100.0, onClick = { onSave((pct ?: 0.0) / 100) }) { Text("Save") }

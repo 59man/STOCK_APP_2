@@ -110,6 +110,24 @@ class RowDerivationTest {
     }
 
     @Test
+    fun `portfolio irr survives a stock first bought today`() {
+        fun row(lot: Position) = deriveRow(
+            lots = listOf(lot),
+            quoteRaw = Quote(ticker = lot.ticker, price = 1100.0, change = 0.0, changePercent = 0.0, currency = "USD", name = "", lastUpdated = ""),
+            loadingRaw = false, errorRaw = null, manualRaw = null, dividends = emptyList(), today = "2021-01-01", convert = identity,
+        )
+        val rows = listOf("2020-01-01", "2021-01-01").map { row(openLot(qty = 1.0, buyPrice = 1000.0, buyDate = it)) }
+        assertNull(rows[1].irr)
+
+        val irr = computePortfolioIrr(
+            positions = rows.flatMap { it.positions }, rows = rows, dividendsByTicker = emptyMap(),
+            displayCurrency = "USD", today = "2021-01-01", convert = identity,
+        )
+
+        assertTrue(irr != null && irr > 0.10)
+    }
+
+    @Test
     fun `portfolio irr is null while any row is still loading`() {
         val position = openLot(qty = 1.0, buyPrice = 1000.0, buyDate = "2020-01-01")
         val row = PortfolioRow(

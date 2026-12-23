@@ -6,7 +6,6 @@ import com.stocktracker.core.data.PositionRepository
 import com.stocktracker.core.data.sync.SyncCoordinator
 import com.stocktracker.core.data.sync.SyncTarget
 import com.stocktracker.core.model.Position
-import com.stocktracker.core.model.PositionType
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.launch
 import java.util.UUID
@@ -18,39 +17,10 @@ class AddPositionViewModel @Inject constructor(
     private val syncCoordinator: SyncCoordinator,
 ) : ViewModel() {
 
-    /** Mirrors AddPositionModal's fields. */
-    fun addPosition(
-        portfolioId: String,
-        ticker: String,
-        name: String,
-        type: PositionType,
-        quantity: Double,
-        buyPrice: Double,
-        buyDate: String,
-        currency: String,
-        broker: String?,
-        isin: String?,
-        isClosed: Boolean,
-        sellPrice: Double?,
-        sellDate: String?,
-        onDone: () -> Unit,
-    ) {
+    /** Saves [trade] as a new lot; its id is replaced, so a copied trade never overwrites its original. */
+    fun addPosition(portfolioId: String, trade: Position, onDone: () -> Unit) {
         viewModelScope.launch {
-            val position = Position(
-                id = UUID.randomUUID().toString(),
-                ticker = ticker.uppercase(),
-                name = name,
-                type = type,
-                quantity = quantity,
-                buyPrice = buyPrice,
-                buyDate = buyDate,
-                currency = currency,
-                broker = broker?.ifBlank { null },
-                isin = isin?.ifBlank { null },
-                sellPrice = if (isClosed) sellPrice else null,
-                sellDate = if (isClosed) sellDate else null,
-            )
-            positionRepository.upsert(portfolioId, position)
+            positionRepository.upsert(portfolioId, trade.copy(id = UUID.randomUUID().toString(), ticker = trade.ticker.uppercase()))
             syncCoordinator.enqueuePush(portfolioId, SyncTarget.POSITIONS)
             onDone()
         }

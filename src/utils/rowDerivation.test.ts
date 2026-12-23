@@ -36,6 +36,14 @@ describe('deriveRow', () => {
 })
 
 describe('computePortfolioIrr', () => {
+  it('is not blanked by a stock first bought today, which has no IRR of its own yet', () => {
+    const old = base([lot({ id: 'o', ticker: 'O' })], { quote: { ...quote, ticker: 'O' } })
+    const fresh = base([lot({ id: 'n', ticker: 'N', buyDate: '2026-09-25' })], { quote: { ...quote, ticker: 'N' } })
+    expect(fresh.irr).toBeNull()
+    const irr = computePortfolioIrr([...old.positions, ...fresh.positions], [old, fresh], new Map(), {}, 'CZK', '2026-09-25', convert)
+    expect(irr).not.toBeNull()
+  })
+
   it('is not blanked by a closed row whose own IRR has no solution', () => {
     const open = base([lot({ id: 'o', ticker: 'O' })], { quote: { ...quote, ticker: 'O' } })
     const lost = base([lot({ id: 'x', ticker: 'X', sellPrice: 0, sellDate: '2025-01-01' })])

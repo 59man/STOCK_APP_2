@@ -63,8 +63,8 @@ fun ManualPriceDialog(
     onDone: () -> Unit,
     viewModel: ManualPriceViewModel = hiltViewModel(),
 ) {
-    var totalValue by remember { mutableStateOf(currentManual?.let { (it.price * quantity).toString() } ?: "") }
-    val value = totalValue.toDoubleOrNull()
+    var totalValue by remember { mutableStateOf(currentManual?.let { plainNumber(it.price * quantity) } ?: "") }
+    val value = parseDecimal(totalValue)
 
     AppDialog(
         onDismissRequest = onDismiss,
@@ -72,7 +72,7 @@ fun ManualPriceDialog(
         text = {
             Column {
                 Text("Enter the total position value from your bank/broker report.", style = MaterialTheme.typography.bodySmall)
-                OutlinedTextField(totalValue, { totalValue = it }, label = { Text("Total value") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                DecimalField(totalValue, { totalValue = it }, "Total value")
                 if (value != null && quantity > 0) {
                     Text("= ${String.format(java.util.Locale.US, "%.4f", value / quantity)} / share")
                 }

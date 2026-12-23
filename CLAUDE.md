@@ -470,6 +470,15 @@ Things that bit during implementation, all now pinned by tests:
 
 `AppSettings.timeZoneId` (`core/data/SettingsRepository.kt`), empty meaning "follow the device" — that is the default, so it stays correct when travelling. `effectiveZoneId()` resolves it and falls back to the device zone if a stored id no longer parses (a tzdb update can retire one). Settings has a searchable picker over `ZoneId.getAvailableZoneIds()`; picking "Use device time zone" stores an **empty** id rather than the current zone's name, so it keeps following the device.
 
+### Trade form and lot cards (`feature/portfolio`)
+
+- `core:calc/LotMath.kt`: `lotPnl` is one lot's price profit or loss, same formula as the web's lot table, null when there is no price. `copyAsNewTrade` backs the lot card's **Copy** button: same trade, today's date, current price in the lot's own currency, never the sale.
+- `AddPositionForm` is the add dialog without its ViewModel, so tests can drive it; a copy passes `prefill`. Add is disabled after the first tap, and `addPositionProblem` names what is missing.
+- Every number field goes through `DecimalField` / `parseDecimal` (`FormFields.kt`), which accept a decimal comma. Do not use `toDoubleOrNull()` on typed text.
+- Portfolio IRR ignores a stock first bought today, which has no IRR of its own yet (both apps, `computePortfolioIrr`).
+
+> **Gotcha · a text field in a Compose `Dialog` never idles in Robolectric under a size qualifier** (`@Config(qualifiers = "w360dp-h800dp")`), so the test hangs until it times out. Leave the qualifier off tests that open a dialog with fields, and check their size on an emulator.
+
 ### Layout testing (`feature/portfolio/src/test`)
 
 `LayoutAssertions.kt` gives `assertNoClippedText()`, `assertTextNotTruncated(text)` and `assertMinTouchTarget(text)`. `LayoutMatrixTest` runs the dense screens at 320/360/411 dp × font scale 1.0/1.3/2.0; `GoldenScreenshotTest` records Roborazzi goldens at 360 dp / scale 1.0 / dark only, to bound repository churn.

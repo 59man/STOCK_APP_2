@@ -33,32 +33,30 @@ private val EDIT_LOT_CURRENCIES = listOf("USD", "EUR", "GBP", "JPY", "CZK", "CHF
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun EditLotDialog(position: Position, onDismiss: () -> Unit, onSave: (Position) -> Unit) {
-    var quantity by remember { mutableStateOf(position.quantity.toString()) }
-    var buyPrice by remember { mutableStateOf(position.buyPrice.toString()) }
+    var quantity by remember { mutableStateOf(plainNumber(position.quantity)) }
+    var buyPrice by remember { mutableStateOf(plainNumber(position.buyPrice)) }
     var buyDate by remember { mutableStateOf(position.buyDate) }
     var currency by remember { mutableStateOf(position.currency) }
     var broker by remember { mutableStateOf(position.broker ?: "") }
     var isClosed by remember { mutableStateOf(position.sellDate != null && position.sellPrice != null) }
     var sellDate by remember { mutableStateOf(position.sellDate ?: position.buyDate) }
-    var sellPrice by remember { mutableStateOf(position.sellPrice?.toString() ?: "") }
+    var sellPrice by remember { mutableStateOf(position.sellPrice?.let(::plainNumber) ?: "") }
 
-    val qty = quantity.toDoubleOrNull() ?: 0.0
-    val price = buyPrice.toDoubleOrNull() ?: 0.0
-    val canSave = qty > 0 && price >= 0 && isIsoDate(buyDate) && (!isClosed || (sellPrice.toDoubleOrNull() != null && isIsoDate(sellDate)))
+    val qty = parseDecimal(quantity) ?: 0.0
+    val price = parseDecimal(buyPrice) ?: -1.0
+    val canSave = qty > 0 && price >= 0 && isIsoDate(buyDate) && (!isClosed || (parseDecimal(sellPrice) != null && isIsoDate(sellDate)))
 
     AppDialog(
         onDismissRequest = onDismiss,
+        dismissOnClickOutside = false,
         title = { Text("Edit lot — ${position.ticker}") },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 OutlinedTextField(buyDate, { buyDate = it }, label = { Text("Buy date (YYYY-MM-DD)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(quantity, { quantity = it }, label = { Text("Quantity") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                DecimalField(quantity, { quantity = it }, "Quantity")
 
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    OutlinedTextField(
-                        buyPrice, { buyPrice = it }, label = { Text("Buy price / share") },
-                        singleLine = true, modifier = Modifier.weight(1f),
-                    )
+                    DecimalField(buyPrice, { buyPrice = it }, "Buy price / share", Modifier.weight(1f))
                     var currencyExpanded by remember { mutableStateOf(false) }
                     ExposedDropdownMenuBox(
                         expanded = currencyExpanded, onExpandedChange = { currencyExpanded = it },
@@ -83,7 +81,7 @@ fun EditLotDialog(position: Position, onDismiss: () -> Unit, onSave: (Position) 
                 }
                 if (isClosed) {
                     OutlinedTextField(sellDate, { sellDate = it }, label = { Text("Sell date") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                    OutlinedTextField(sellPrice, { sellPrice = it }, label = { Text("Sell price") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    DecimalField(sellPrice, { sellPrice = it }, "Sell price")
                 }
             }
         },
@@ -99,7 +97,7 @@ fun EditLotDialog(position: Position, onDismiss: () -> Unit, onSave: (Position) 
                             currency = currency,
                             broker = broker.ifBlank { null },
                             sellDate = if (isClosed) sellDate else null,
-                            sellPrice = if (isClosed) sellPrice.toDoubleOrNull() else null,
+                            sellPrice = if (isClosed) parseDecimal(sellPrice) else null,
                         ),
                     )
                 },

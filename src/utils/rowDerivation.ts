@@ -186,8 +186,9 @@ export function computePortfolioIrr(
   if (positions.length === 0) return null
   const anyLoading = rows.some((r) => r.loading)
   // Waits for open rows still missing a price. A closed row can legitimately have no IRR
-  // (a total loss has no root), and must not blank the whole portfolio's figure.
-  const anyMissingPrice = rows.some((r) => !r.isClosed && !r.error && r.irr === null && !r.loading)
+  // (a total loss has no root), and must not blank the whole portfolio's figure. Nor can a row
+  // first bought today: all its cash flows share one date.
+  const anyMissingPrice = rows.some((r) => !r.isClosed && !r.error && r.irr === null && !r.loading && r.firstBuyDate < today)
   if (anyLoading || anyMissingPrice) return null
 
   const toDC = (amount: number, currency: string) => convert(amount, currency, displayCurrency)

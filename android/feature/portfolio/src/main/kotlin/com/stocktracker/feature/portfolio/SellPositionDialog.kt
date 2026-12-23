@@ -25,7 +25,7 @@ fun SellPositionDialog(row: PortfolioRow, onDismiss: () -> Unit, onConfirm: (sel
     var sellPrice by remember { mutableStateOf(if (row.currentPrice > 0) String.format(Locale.US, "%.4f", row.currentPrice) else "") }
     var sellDate by remember { mutableStateOf(LocalDate.now().toString()) }
 
-    val price = sellPrice.toDoubleOrNull() ?: 0.0
+    val price = parseDecimal(sellPrice) ?: 0.0
     // Only the open lots are sold, so the preview uses their quantity and average buy price —
     // the row-level figures also count lots sold earlier. Mirrors SellPositionModal.
     val openLots = row.positions.filter(::isOpenLot)
@@ -39,7 +39,7 @@ fun SellPositionDialog(row: PortfolioRow, onDismiss: () -> Unit, onConfirm: (sel
         text = {
             Column {
                 Text("${openLots.size} lot(s), ${formatQty(openQty)} shares", style = MaterialTheme.typography.bodySmall)
-                OutlinedTextField(sellPrice, { sellPrice = it }, label = { Text("Sell price") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                DecimalField(sellPrice, { sellPrice = it }, "Sell price")
                 OutlinedTextField(sellDate, { sellDate = it }, label = { Text("Sell date (YYYY-MM-DD)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 estimatedPnl?.let { pnl ->
                     Text(
