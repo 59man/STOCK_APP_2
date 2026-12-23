@@ -16,6 +16,10 @@ export default defineConfig({
         target: 'http://localhost:3001',
         changeOrigin: false,
       },
+      '/api/reports': {
+        target: 'http://localhost:3001',
+        changeOrigin: false,
+      },
       // Fio's session-cookie dance needs our own server code, not a plain rewrite proxy.
       '/api/fio-fund': {
         target: 'http://localhost:3001',

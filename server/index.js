@@ -5,6 +5,7 @@ import { createHash, randomBytes } from 'crypto'
 import { fileURLToPath } from 'url'
 import { dirname, join } from 'path'
 import { isLocalHostHeader, isPrivateAddress } from './privateAddress.js'
+import { createReports } from './reports.js'
 
 const __dirname = dirname(fileURLToPath(import.meta.url))
 // DATA_FILE can point somewhere else so a throwaway dataset can be served without touching
@@ -147,6 +148,8 @@ loadStore()
 // client-authored blob like the /api/persist/:key values) — see the device
 // registry endpoints below. Same flush/backup machinery, just a typed array.
 if (!Array.isArray(store.devices)) store.devices = []
+// Company news pages by ticker, owned by the server in the same way.
+if (Object.prototype.toString.call(store.newsSources) !== '[object Object]') store.newsSources = {}
 
 let flushTimer = null
 let flushWaiters = []
@@ -253,6 +256,7 @@ app.use('/api/stooq', requireApiKey)
 app.use('/api/devices', requireApiKey)
 app.use('/api/onemarkets', requireApiKey)
 app.use('/api/fio-fund', requireApiKey)
+app.use('/api/reports', requireApiKey)
 
 // In production the Vite dev-server proxy is absent, so Express forwards external requests.
 async function proxyRequest(res, url, extraHeaders = {}) {
@@ -459,6 +463,19 @@ app.delete('/api/devices/:id', (req, res) => {
   // safe to call without checking existence first.
   res.json({ ok: true })
 })
+
+// ── Company reports ─────────────────────────────────────────────────────────
+// See docs/superpowers/specs/2026-12-23-company-reports-tab-design.md.
+const reports = createReports({
+  backupDir: BACKUP_DIR,
+  store,
+  scheduleFlush,
+  collectorPath: process.env.REPORTS_COLLECTOR ?? join(__dirname, 'reportsCollector.js'),
+  log,
+  logErr,
+})
+app.use('/api/reports', reports.router)
+if (IS_PROD) reports.startTimer()
 
 // ── Error middleware (must be last, 4-arg signature required by Express) ──────
 // eslint-disable-next-line no-unused-vars
