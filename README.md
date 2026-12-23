@@ -22,6 +22,7 @@ A self-hosted portfolio tracker for Czech and international stocks, ETFs, funds,
 
 - **Czech 3-year time test.** Realized gains per year split into taxable and exempt (in CZK, at buy- and sell-date rates), a flag for years where taxable sales stayed within 100,000 CZK, and the date each open lot becomes tax-free. An estimate, not tax advice.
 - **Dividend forecast.** Expected net dividends for the next 12 months, with a calendar of expected payments, based on the last 12 months repeated on the shares you hold now.
+- **Company reports.** Revenue, EBIT, EBITDA, earnings, EPS, P/E and cash flow of the companies you hold, per year and quarter: for the whole company, per share, or the part that belongs to your shares, in the company's currency or CZK. Your server collects them daily and keeps the history, along with headlines from the companies' own news pages. A figure the source does not have stays marked as missing.
 
 ![Czech tax panel: 2025 realized gains split into taxable and exempt, a ≤ 100k proceeds badge, and the date each open lot passes the 3-year test](docs/screenshots/web-tax.png)
 
