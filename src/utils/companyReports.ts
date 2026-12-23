@@ -54,7 +54,8 @@ export interface ReportInput {
 
 const DAY_MS = 86_400_000
 const daysBetween = (from: string, to: string) => (Date.parse(to) - Date.parse(from)) / DAY_MS
-const yearBefore = (date: string) => `${Number(date.slice(0, 4)) - 1}${date.slice(4)}`
+// 02-29 has no date a year earlier, so it becomes 02-28.
+const yearBefore = (date: string) => `${Number(date.slice(0, 4)) - 1}${date.slice(4).replace('-02-29', '-02-28')}`
 const newestFirst = (periods: Record<string, PeriodFigures>) => Object.keys(periods).sort().reverse()
 
 const gapCell = (gap: Gap, raw: number | null = null): Cell => ({ value: null, gap, raw })
@@ -242,14 +243,18 @@ function buildRow(ctx: Context, kind: PeriodKind, ends: string[], i: number, hel
   }
 }
 
-/** Live price over the newest four quarters in a row, unless they are older than the latest year. */
+/** With one of these the quarters have no usable EPS, so the latest year answers instead. */
+const NO_EPS: (Gap | null)[] = ['doubtful', 'no-data', 'split', 'no-shares']
+
+/** Live price over the newest four quarters in a row; the latest year if they are older or give no EPS. */
 function peNow(ctx: Context, quarters: string[], latest: string | undefined): CompanyFigures['peNow'] {
   const { report, livePrice, livePriceCurrency, today } = ctx.input
   const run = quarters
     .map((_, i) => quarterRun(quarters, i))
     .find((ends) => ends?.every((end) => report.quarterly[end].earnings != null))
   if (run && !(latest && run[0] < latest)) {
-    return { ...peOf(ctx, 'quarterly', run, 4, livePrice, livePriceCurrency, today), basis: 'quarters' }
+    const cell = peOf(ctx, 'quarterly', run, 4, livePrice, livePriceCurrency, today)
+    if (!latest || !NO_EPS.includes(cell.gap)) return { ...cell, basis: 'quarters' }
   }
   if (!latest) return { ...gapCell('no-data'), basis: null }
   return { ...peOf(ctx, 'annual', [latest], 1, livePrice, livePriceCurrency, today), basis: 'year' }

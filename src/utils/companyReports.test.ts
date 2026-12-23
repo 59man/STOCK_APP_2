@@ -39,7 +39,7 @@ describe('company reports (shared cases)', () => {
     const figures = buildCompanyFigures(input as unknown as ReportInput)
     for (const [path, want] of Object.entries(wanted as unknown as Record<string, Expected>)) {
       const got = lookUp(figures, path)
-      if (typeof got !== 'object') {
+      if (got === null || typeof got !== 'object') {
         expect(got, path).toBe(want.value)
       } else if (want.gap) {
         expect({ value: got.value, gap: got.gap, raw: got.raw }, path)
