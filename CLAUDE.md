@@ -369,10 +369,12 @@ caches (`useDividends`, `DividendRepository`) keep whatever resolves for the who
 so swallowing a 429/500 would pin a ticker at "no dividends" with no retry. A genuinely
 empty but *successful* response (an accumulating ETF) still caches, as it should.
 
-A daily epoch-to-now FX history is ~600 KB per currency, so it must be fetched once per
-session, not once per chart render: the web has `PortfolioPnLChart`'s module-level
+A daily epoch-to-now FX history is ~600 KB per currency, so it must not be fetched once
+per chart render: the web has `PortfolioPnLChart`'s module-level
 `fxHistCache` and Android has a `ConcurrentHashMap` inside `HistoryClient.fetchFxHistory`
-(only successful fetches are cached, so a transient failure still retries).
+(only successful fetches are cached, so a transient failure still retries). The web keeps its
+history for the session; Android fetches it again on a later day and returns the old one if
+that fails.
 
 ### Vite proxy (`vite.config.ts`)
 
@@ -443,7 +445,7 @@ cd android
 - `core/network` — Retrofit `PersistApi` (sync) and `ReportsApi` (company reports) + direct-to-Yahoo/Stooq clients: `QuoteClient`, `HistoryClient`, `DividendClient`, `FxRateClient`, `YahooLookupClient`, plus `FundQuoteClient` direct to the fund providers. Quotes, chart history, dividends, FX rates, and ISIN/ticker lookup all go phone→Yahoo/Stooq directly and never touch the user's own server — only sync and company reports do (Mobile Sync Blueprint, Phase 2 §00)
 - `core/import` — on-device PDF/XLSX/CSV statement parsing, all five broker formats. `PdfTextItem.y` increases upward as in pdfjs; PDFBox reports y from the top, so `PdfBoxTextExtractor` flips it (`PdfBoxTextExtractorTest`, Robolectric, builds a real PDF)
 - `core/data` — repositories, settings DataStore, sync workers (`SyncCoordinator`, `KeyedListSyncEngine`/`KeyedMapSyncEngine`, `ConflictCenter`, `PushWorker`)
-- `core/designsystem` — Material3 theme (`StockTrackerTheme`, `StockTrackerColors`) + a hand-rolled Compose Canvas charting layer under `chart/` (`AreaLineChart`, `MultiLineChart`, `DonutChart`, `sparseLabelIndices`, `formatChartValue`) — no external charting dependency, to match the app's minimal-dependency approach
+- `core/designsystem` — Material3 theme (`StockTrackerTheme`, `StockTrackerColors`) + a hand-rolled Compose Canvas charting layer under `chart/` (`AreaLineChart`, `MultiLineChart`, `DonutChart`, `BarChart`, `sparseLabelIndices`, `formatChartValue`) — no external charting dependency, to match the app's minimal-dependency approach
 - `feature/portfolio` — list screen (XTB-style compact rows: circular logo/avatar via Coil3 `SubcomposeAsyncImage` — the app's one external image-loading dependency, falling back to a colored initial-letter avatar when every logo source fails — ticker, type badge, native-currency badge, name, price, today's %, total return incl. dividends), a sort chip row (`SortChips` — Name/Type/Value/Today/Return; tapping the active chip flips direction; order persists in the settings DataStore and monetary fields convert to the display currency before comparison via `core:calc`'s `sortedForDisplay`), a CZK/USD/EUR display-currency quick-switcher (`CurrencyTabs`, colored per currency, persists to the same `SettingsRepository` value the Settings screen's dropdown writes), position detail screen (P&L/Return/IRR, Set price/Sell/Delete, lot table, dividend table: Date/Gross/Tax %/Net), add/edit/sell dialogs, import screen, charts, ViewModels. The portfolio summary card lives on the Insights tab, not here (one value per row) — Portfolio tab is just the position list.
 - `feature/settings` — server URL, API key, display currency
 

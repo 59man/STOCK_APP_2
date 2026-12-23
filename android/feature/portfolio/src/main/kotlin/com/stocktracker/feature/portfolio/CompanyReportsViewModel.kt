@@ -73,6 +73,8 @@ class CompanyReportsViewModel internal constructor(
     private var unread = false
 
     private val ratesRunning = mutableSetOf<String>()
+    // Since the screen was last opened or Refresh tapped; the client decides if that means a request.
+    private val ratesAsked = mutableSetOf<String>()
     private val ratesMissing = mutableSetOf<String>()
     private val pricesAsked = mutableMapOf<String, String?>()
 
@@ -83,6 +85,7 @@ class CompanyReportsViewModel internal constructor(
     /** The tab became visible. */
     fun open() {
         watchers++
+        ratesAsked.clear()
         ratesMissing.clear()
         state.update { it.copy(ratesFailed = false, refreshing = asking) }
         replaceFollowing {
@@ -105,7 +108,8 @@ class CompanyReportsViewModel internal constructor(
         if (asking) return
         asking = true
         following?.cancel()
-        // A tap asks again for what could not be loaded, for example while the phone was offline.
+        // A tap asks again for the rates, also for what could not be loaded while the phone was offline.
+        ratesAsked.clear()
         ratesMissing.clear()
         state.update { it.copy(refreshing = true, ratesFailed = false) }
         loadRates()
@@ -183,7 +187,7 @@ class CompanyReportsViewModel internal constructor(
         loadRates()
     }
 
-    /** Every currency of a period, price or company's quote without rates yet. Each is asked on its own. */
+    /** Every currency of a period, price or company's quote. Each is asked on its own. */
     private fun loadRates() {
         val current = state.value
         val companies = current.kept?.answer?.companies.orEmpty()
@@ -195,16 +199,18 @@ class CompanyReportsViewModel internal constructor(
             current.prices.values.map { it.currency }
         for (currency in currencies.filterNotNull().distinct()) {
             if (currency.isEmpty() || currency == "CZK") continue
-            if (currency in current.rates || currency in ratesMissing || !ratesRunning.add(currency)) continue
-            state.update { it.copy(ratesPending = true) }
+            if (currency in ratesAsked || !ratesRunning.add(currency)) continue
+            ratesAsked += currency
+            // Rates that are there stay in use meanwhile, so nothing has to wait for the newer ones.
+            state.update { it.copy(ratesPending = ratesRunning.any { c -> c !in it.rates }) }
             viewModelScope.launch {
                 val history = fxHistory(currency)
                 ratesRunning -= currency
-                if (history.isEmpty()) ratesMissing += currency
+                if (history.isEmpty() && currency !in state.value.rates) ratesMissing += currency
                 state.update {
                     it.copy(
                         rates = if (history.isEmpty()) it.rates else it.rates + (currency to history),
-                        ratesPending = ratesRunning.isNotEmpty(),
+                        ratesPending = ratesRunning.any { c -> c !in it.rates },
                         ratesFailed = ratesMissing.isNotEmpty(),
                     )
                 }

@@ -35,6 +35,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -187,6 +188,25 @@ internal fun CompanyReportsScreen(
     val listed = stocks.filter { (ticker, _) -> answer?.companies?.get(ticker)?.hasFigures == true }
     val portfolioLoading = portfolio.isLoading || portfolio.isSwitchingPortfolio
     val today = LocalDate.now().toString()
+    fun quoteOf(row: PortfolioRow) = portfolio.quotes[row.ticker.uppercase()]?.takeIf { it.price > 0 }
+    // Here and not in the list: the line about rates needs the P/E of companies that are not in view.
+    val figures = listed.associate { (ticker, row) ->
+        row.ticker to key(row.ticker) {
+            val report = answer!!.companies.getValue(ticker)
+            val quote = quoteOf(row)
+            // Worked out again only when one of its inputs changes, not on every quote.
+            remember(report, row.positions, reports.view, reports.czk, today, reports.rates, quote?.price, quote?.currency) {
+                buildCompanyFigures(
+                    ReportInput(
+                        report = report, lots = row.positions, view = reports.view, czk = reports.czk,
+                        today = today, rates = reports.rates, prices = emptyList(), priceCurrency = null,
+                        livePrice = quote?.price, livePriceCurrency = quote?.currency,
+                    ),
+                )
+            }
+        }
+    }
+    val peWithoutRate = !portfolioLoading && !reports.ratesPending && figures.values.any { it.peNow.cell.gap == Gap.NO_RATE }
 
     Scaffold(topBar = { TopAppBar(title = { Text("Reports") }) }) { padding ->
         Column(modifier = Modifier.padding(padding).fillMaxSize()) {
@@ -230,7 +250,7 @@ internal fun CompanyReportsScreen(
                     null -> if (answer == null) item(key = "status") { Note("Loading company figures…") }
                     else -> statusWarning(reports.status, reports.kept)?.let { item(key = "status") { Warning(it) } }
                 }
-                if (reports.czk && reports.ratesFailed) item(key = "rates") { Warning(RATES_FAILED) }
+                if ((reports.czk && reports.ratesFailed) || peWithoutRate) item(key = "rates") { Warning(RATES_FAILED) }
 
                 if (portfolioLoading) {
                     item(key = "loading") { CircularProgressIndicator() }
@@ -242,20 +262,10 @@ internal fun CompanyReportsScreen(
                     }
                     items(listed, key = { (_, row) -> "company:${row.ticker}" }) { (ticker, row) ->
                         val report = answer.companies.getValue(ticker)
-                        val quote = portfolio.quotes[row.ticker.uppercase()]?.takeIf { it.price > 0 }
-                        // Worked out again only when one of its inputs changes, not on every quote.
-                        val figures = remember(report, row.positions, reports.view, reports.czk, today, reports.rates, quote?.price, quote?.currency) {
-                            buildCompanyFigures(
-                                ReportInput(
-                                    report = report, lots = row.positions, view = reports.view, czk = reports.czk,
-                                    today = today, rates = reports.rates, prices = emptyList(), priceCurrency = null,
-                                    livePrice = quote?.price, livePriceCurrency = quote?.currency,
-                                ),
-                            )
-                        }
+                        val quote = quoteOf(row)
                         CompanyReportCard(
                             row = row,
-                            figures = figures,
+                            figures = figures.getValue(row.ticker),
                             czk = reports.czk,
                             onOpen = { onOpenCompany(ticker) },
                             staleSince = report.checkedAt.takeIf { report.error != null },
@@ -484,6 +494,23 @@ internal fun figureText(figure: FigureId, value: Double): String =
 internal fun isPending(cell: Cell, ratesPending: Boolean, pricePending: Boolean): Boolean =
     (cell.gap == Gap.NO_RATE && ratesPending) || (cell.gap == Gap.NO_PRICE && pricePending)
 
+/** Why [cell] has no value, in the words of the table and the chart. */
+internal fun gapText(cell: Cell, ratesPending: Boolean, pricePending: Boolean): String =
+    if (isPending(cell, ratesPending, pricePending)) {
+        "…"
+    } else {
+        when (cell.gap ?: Gap.NO_DATA) {
+            Gap.SPLIT -> "split?"
+            Gap.DOUBTFUL -> "doubtful"
+            Gap.LOSS -> "loss"
+            Gap.NO_DATA -> "no data"
+            Gap.NO_SHARES -> "no share count"
+            Gap.NOT_HELD -> "not held"
+            Gap.NO_RATE -> "no rate"
+            Gap.NO_PRICE -> "no price"
+        }
+    }
+
 /**
  * One figure, or the name of its gap. [currency] is the period's own, which the raw value of a
  * doubtful figure is in. While a rate or a quote is on its way, saying it is missing is premature.
@@ -510,21 +537,16 @@ internal fun ReportCellText(
         Show(figureText(figure, value), if (value < 0) StockTrackerColors.loss else Color.Unspecified)
         return
     }
-    val gap = cell.gap ?: Gap.NO_DATA
-    if (isPending(cell, ratesPending, pricePending)) return Show("…", muted)
-    when (gap) {
-        Gap.SPLIT -> ReportNote("split?", "share count changed, possible split", modifier, noteAlignment)
+    val text = gapText(cell, ratesPending, pricePending)
+    when (cell.gap) {
+        Gap.SPLIT -> ReportNote(text, "share count changed, possible split", modifier, noteAlignment)
         Gap.DOUBTFUL -> {
             val raw = cell.raw?.let {
                 " (source value, whole company: ${listOfNotNull(formatAmount(it), currency).joinToString(" ")})"
             }.orEmpty()
-            ReportNote("doubtful", "source value looks wrong$raw", modifier, noteAlignment)
+            ReportNote(text, "source value looks wrong$raw", modifier, noteAlignment)
         }
-        Gap.LOSS -> Show("loss", StockTrackerColors.loss)
-        Gap.NO_DATA -> Show("no data", muted)
-        Gap.NO_SHARES -> Show("no share count", muted)
-        Gap.NOT_HELD -> Show("not held", muted)
-        Gap.NO_RATE -> Show("no rate", muted)
-        Gap.NO_PRICE -> Show("no price", muted)
+        Gap.LOSS -> Show(text, StockTrackerColors.loss)
+        else -> Show(text, muted)
     }
 }

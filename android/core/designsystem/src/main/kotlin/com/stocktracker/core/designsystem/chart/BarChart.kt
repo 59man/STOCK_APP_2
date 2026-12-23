@@ -51,7 +51,8 @@ fun barLabelPlaces(labels: List<String>): List<Int> {
 
 /**
  * One bar per place. A null value leaves its place empty, which is not the same as zero; an empty
- * label marks a place with nothing to name. Tapping or dragging sideways shows a place's label
+ * label marks a place with nothing to name. [gapTexts] says by place why a value is missing;
+ * a place without one says "no data". Tapping or dragging sideways shows a place's label
  * and value; a second tap on the same place hides it.
  */
 @Composable
@@ -61,6 +62,7 @@ fun BarChart(
     color: Color,
     modifier: Modifier = Modifier,
     valueFormatter: (Double) -> String = ::formatChartValue,
+    gapTexts: List<String> = emptyList(),
 ) {
     if (values.isEmpty()) return
     val textMeasurer = rememberTextMeasurer()
@@ -72,7 +74,7 @@ fun BarChart(
     val tooltipStyle = TextStyle(fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurface)
 
     fun label(i: Int) = labels.getOrNull(i).orEmpty()
-    fun text(i: Int) = values[i]?.let(valueFormatter) ?: "no data"
+    fun text(i: Int) = values[i]?.let(valueFormatter) ?: gapTexts.getOrNull(i) ?: "no data"
 
     val (low, high) = barRange(values)
     val axis = listOf(high, (high + low) / 2, low).map { it to textMeasurer.measure(valueFormatter(it), style = labelStyle) }

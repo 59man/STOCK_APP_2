@@ -232,6 +232,22 @@ class CompanyReportsScreenTest {
     }
 
     @Test
+    fun `no rate for P over E is explained in its own currency too`() {
+        val quote = Quote("AAA.XX", 1.0, 0.0, 0.0, "EUR", "Invented", "2026-12-23")
+        portfolio = portfolio("AAA.XX").copy(quotes = mapOf("AAA.XX" to quote))
+        reports = reports.copy(ratesPending = true)
+        show()
+        assertGone(RATES_FAILED)
+
+        reports = reports.copy(ratesPending = false)
+        assertShown(RATES_FAILED)
+
+        val rates = listOf("2024-01-01" to 20.0, "2026-12-23" to 20.0)
+        reports = reports.copy(rates = mapOf("USD" to rates, "EUR" to rates))
+        assertGone(RATES_FAILED)
+    }
+
+    @Test
     fun `CZK values and P over E wait while their rate or price loads`() {
         portfolio = portfolio("AAA.XX").let { it.copy(rows = it.rows.map { row -> row.copy(loading = true) }) }
         reports = reports.copy(czk = true, ratesPending = true)

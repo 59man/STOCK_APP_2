@@ -167,8 +167,8 @@ class PortfolioListViewModel @Inject constructor(
     }
 
     init {
-        // Fetch live quotes (see quoteTickersOf) whenever the position set changes, or a resume refresh asks for fresh prices (QuoteRepository's 60 s cache absorbs
-        // any overlap).
+        // Fetch live quotes (see quoteTickersOf) whenever the position set changes, or a resume refresh
+        // asks for fresh prices (QuoteRepository's 60 s cache absorbs any overlap).
         viewModelScope.launch {
             combine(portfolioData, refreshTick) { data, _ -> data }.collectLatest { data ->
                 val tickers = quoteTickersOf(data.positions)

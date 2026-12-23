@@ -73,6 +73,7 @@ class CompanyReportsViewModelTest {
     private val quotes = MutableStateFlow<Map<String, Quote>>(emptyMap())
     private val ratesAsked = mutableListOf<String>()
     private var rate: PriceHistory = listOf("2025-12-31" to 23.0)
+    private var rateHold: CompletableDeferred<Unit>? = null
     private val pricesAsked = mutableListOf<String>()
     private var prices: suspend (String?) -> TickerHistoryResult =
         { TickerHistoryResult(listOf("2025-12-31" to 10.0), "EUR") }
@@ -81,7 +82,11 @@ class CompanyReportsViewModelTest {
         CompanyReportsViewModel(
             CompanyReportsRepository(api, file, { serverUrl }, { time }),
             quotes,
-            { currency -> ratesAsked += currency; if (currency == "CHF") emptyList() else rate },
+            { currency ->
+                ratesAsked += currency
+                rateHold?.await()
+                if (currency == "CHF") emptyList() else rate
+            },
             { ticker, oldestEnd -> pricesAsked += ticker; prices(oldestEnd) },
         )
     }
@@ -225,6 +230,33 @@ class CompanyReportsViewModelTest {
         viewModel.refresh()
 
         waitFor("rate") { "USD" in state.rates }
+        assertFalse(state.ratesFailed)
+    }
+
+    @Test
+    fun `the next opening and Refresh ask for rates again, and the ones there stay in use`() {
+        openAndLoad()
+        waitFor("rate") { "USD" in state.rates }
+        quotes.value = mapOf("AAA.XX" to Quote("AAA.XX", 1.0, 0.0, 0.0, "USD", "Invented", "2026-12-23"))
+        settle()
+        assertEquals("a quote does not ask again", listOf("USD"), ratesAsked)
+
+        val first = rate
+        rateHold = CompletableDeferred()
+        viewModel.close()
+        viewModel.open()
+        waitFor("asked on opening") { ratesAsked.size == 2 }
+        assertFalse("nothing on screen waits for it", state.ratesPending)
+        assertEquals(first, state.rates["USD"])
+        rate = listOf("2026-12-23" to 24.0)
+        rateHold!!.complete(Unit)
+        waitFor("the newer rate") { state.rates["USD"] == rate }
+
+        rate = emptyList()
+        viewModel.refresh()
+        waitFor("asked on Refresh") { ratesAsked.size == 3 }
+        settle()
+        assertEquals(listOf("2026-12-23" to 24.0), state.rates["USD"])
         assertFalse(state.ratesFailed)
     }
 

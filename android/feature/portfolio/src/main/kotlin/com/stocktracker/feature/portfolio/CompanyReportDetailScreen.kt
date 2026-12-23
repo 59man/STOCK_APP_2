@@ -227,13 +227,13 @@ internal fun CompanyReportDetailScreen(
                     }
 
                     ReportSwitches(reports.view, reports.czk, onView, onCzk)
-                    if (reports.czk && reports.ratesFailed) Warning(RATES_FAILED)
                     FiguresPart(
                         row = row,
                         figures = figures,
                         view = reports.view,
                         czk = reports.czk,
                         ratesPending = reports.ratesPending,
+                        ratesFailed = reports.ratesFailed,
                         pricesPending = prices == null,
                         priceCurrency = prices?.currency,
                         priceChart = priceChart,
@@ -261,6 +261,7 @@ private fun FiguresPart(
     view: ReportView,
     czk: Boolean,
     ratesPending: Boolean,
+    ratesFailed: Boolean,
     pricesPending: Boolean,
     priceCurrency: String?,
     priceChart: @Composable (ticker: String, currency: String) -> Unit,
@@ -268,14 +269,17 @@ private fun FiguresPart(
     var kind by rememberSaveable { mutableStateOf(PeriodKind.ANNUAL) }
     var figure by rememberSaveable { mutableStateOf(FigureId.REVENUE) }
 
+    // A period without a currency holds only a share count.
+    val periods = (if (kind == PeriodKind.ANNUAL) figures.annual else figures.quarterly).filter { it.currency != null }
+    val peWithoutRate = !ratesPending && periods.any { it.cells.getValue(FigureId.PE).gap == Gap.NO_RATE }
+    if ((czk && ratesFailed) || peWithoutRate) Warning(RATES_FAILED)
+
     FlowRow {
         ToggleChip("Year", kind == PeriodKind.ANNUAL) { kind = PeriodKind.ANNUAL }
         ToggleChip("Quarter", kind == PeriodKind.QUARTERLY) { kind = PeriodKind.QUARTERLY }
     }
     FigureChips(figure) { figure = it }
 
-    // A period without a currency holds only a share count.
-    val periods = (if (kind == PeriodKind.ANNUAL) figures.annual else figures.quarterly).filter { it.currency != null }
     val picked = DETAIL_FIGURES.first { it.id == figure }
     val shownCurrency = if (czk) "CZK" else periods.firstOrNull()?.currency
 
@@ -300,7 +304,16 @@ private fun FiguresPart(
             figure, kind,
         )
         if (slots.any { it.value != null }) {
+            // The slots with a label are the periods by end; the empty ones between them say nothing.
+            val inOrder = periods.sortedBy { it.end }.iterator()
+            val gapTexts = slots.map {
+                if (it.label.isEmpty()) return@map ""
+                val period = inOrder.next()
+                if (otherCurrency(period)) "other currency"
+                else gapText(period.cells.getValue(figure), ratesPending, pricesPending)
+            }
             BarChart(
+                gapTexts = gapTexts,
                 values = slots.map { it.value },
                 labels = slots.map { if (it.label.isEmpty()) "" else monthText("${it.label}-01") },
                 color = picked.group.color,

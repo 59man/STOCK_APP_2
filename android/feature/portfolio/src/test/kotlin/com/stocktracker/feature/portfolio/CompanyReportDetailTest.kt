@@ -10,7 +10,13 @@ import androidx.compose.ui.test.assertIsNotDisplayed
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.click
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.performKeyInput
@@ -346,7 +352,7 @@ class CompanyReportDetailTest {
         )
         val note = "Periods in another currency are only in the table. Choose CZK to compare them."
         show()
-        chart("Dec 2024 no data, Dec 2025 4.00B")
+        chart("Dec 2024 other currency, Dec 2025 4.00B")
         shown(note)
         shown("Dec 2024 · EUR")
         shown("3.00B")
@@ -360,6 +366,46 @@ class CompanyReportDetailTest {
         chart("Dec 2024 75.00B, Dec 2025 80.00B")
         shown("Revenue, whole company, CZK")
         shown("Dec 2024 · CZK")
+    }
+
+    @Test
+    fun `the chart names each gap like the table`() {
+        reports = state(
+            CompanyReport(
+                annual = mapOf(
+                    "2025-12-31" to year().copy(earnings = -5e8),
+                    "2024-12-31" to year(),
+                    "2023-12-31" to year().copy(shares = null),
+                ),
+            ),
+        )
+        show()
+        chip("P/E").performClick()
+        chart("Dec 2023 no share count, Dec 2024 2.0, Dec 2025 loss")
+
+        val bars = composeTestRule.onNodeWithContentDescription("Dec 2023", substring = true)
+        for ((place, words) in listOf(0 to "Dec 2023 no share count", 2 to "Dec 2025 loss")) {
+            bars.performTouchInput {
+                val left = 42 * density
+                click(Offset(left + (width - left) * (place + 0.5f) / 3, height / 2f))
+            }
+            bars.assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, words))
+        }
+    }
+
+    @Test
+    fun `no rate for P over E is explained in its own currency too`() {
+        val euros = TickerHistoryResult(listOf("2024-12-31" to 10.0, "2025-12-31" to 20.0), "EUR")
+        reports = state(CompanyReport(annual = twoYears), prices = euros).copy(ratesPending = true)
+        show()
+        gone(RATES_FAILED)
+
+        reports = reports.copy(ratesPending = false)
+        shown(RATES_FAILED)
+
+        val rates = listOf("2024-12-31" to 20.0, "2025-12-31" to 20.0)
+        reports = reports.copy(rates = mapOf("USD" to rates, "EUR" to rates))
+        gone(RATES_FAILED)
     }
 
     @Test
