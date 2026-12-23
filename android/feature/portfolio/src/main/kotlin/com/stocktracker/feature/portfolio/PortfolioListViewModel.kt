@@ -305,6 +305,7 @@ class PortfolioListViewModel @Inject constructor(
             divTaxOverrides = data.divTaxOverrides,
             portfolioIrr = portfolioIrr,
             sortOrder = settings.sortOrder,
+            quotes = quotes.quotes,
         )
     }
         // Row derivation + portfolio XIRR re-run on every quote arrival; keep them off the main thread.

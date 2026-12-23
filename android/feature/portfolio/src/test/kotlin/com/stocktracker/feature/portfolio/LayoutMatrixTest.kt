@@ -268,4 +268,23 @@ class LayoutMatrixTest(
         composeTestRule.assertTextNotTruncated("Export")
         composeTestRule.assertNoClippedText()
     }
+
+    @Test
+    fun companyReportCard_isNeverClipped() {
+        applyConfig(heightDp = 1600)
+        composeTestRule.setContent {
+            WithoutImageRequests {
+                CompanyReportCard(
+                    row = fakeRow(ticker = "AAA.XX", name = "An Invented Holding Company With A Very Long Name Incorporated"),
+                    figures = hostileFigures(),
+                    czk = false,
+                    onOpen = {},
+                    staleSince = "2026-12-01T06:00:00.000Z",
+                )
+            }
+        }
+        composeTestRule.assertNoClippedText()
+        for (text in listOf("-2.50B", "doubtful", "latest year", "Operating")) composeTestRule.assertTextNotTruncated(text)
+    }
+
 }

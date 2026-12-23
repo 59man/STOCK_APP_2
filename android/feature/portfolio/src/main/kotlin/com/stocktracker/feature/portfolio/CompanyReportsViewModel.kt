@@ -1,0 +1,173 @@
+package com.stocktracker.feature.portfolio
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.stocktracker.core.calc.ReportView
+import com.stocktracker.core.data.CompanyReportsRepository
+import com.stocktracker.core.data.KeptReports
+import com.stocktracker.core.data.QuoteRepository
+import com.stocktracker.core.data.ReportsStatus
+import com.stocktracker.core.model.PriceHistory
+import com.stocktracker.core.model.Quote
+import com.stocktracker.core.network.HistoryClient
+import com.stocktracker.core.network.TickerHistoryResult
+import com.stocktracker.core.network.loadReportPrices
+import dagger.hilt.android.lifecycle.HiltViewModel
+import javax.inject.Inject
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+
+data class CompanyReportsUiState(
+    val kept: KeptReports? = null,
+    val status: ReportsStatus? = null, // null while loading
+    val refreshing: Boolean = false,
+    val view: ReportView = ReportView.COMPANY,
+    val czk: Boolean = false,
+    val rates: Map<String, PriceHistory> = emptyMap(),
+    val ratesFailed: Boolean = false,
+    val prices: Map<String, TickerHistoryResult> = emptyMap(),
+    val ratesPending: Boolean = false,
+) {
+    /** A run that was being watched when the connection was lost does not count. */
+    val running: Boolean
+        get() = refreshing || (kept?.answer?.running == true && (status == null || status == ReportsStatus.OK))
+}
+
+/** The overview and the detail screen share one, so opening a company loads nothing twice. */
+@HiltViewModel
+class CompanyReportsViewModel internal constructor(
+    private val repository: CompanyReportsRepository,
+    private val quotes: StateFlow<Map<String, Quote>>,
+    private val fxHistory: suspend (String) -> PriceHistory,
+    private val priceHistory: suspend (String, String?) -> TickerHistoryResult,
+) : ViewModel() {
+    @Inject
+    constructor(repository: CompanyReportsRepository, quoteRepository: QuoteRepository) : this(
+        repository,
+        quoteRepository.quotes,
+        HistoryClient::fetchFxHistory,
+        { ticker, oldestEnd -> loadReportPrices(ticker, oldestEnd) },
+    )
+
+    private val state = MutableStateFlow(CompanyReportsUiState())
+    val uiState: StateFlow<CompanyReportsUiState> = state
+
+    private var following: Job? = null
+
+    // A count, because the detail screen opens before the overview it covers closes.
+    private var watchers = 0
+
+    /** A run or a new address was asked for and its result not read yet, or the last read failed. */
+    private var unread = false
+
+    private val ratesRunning = mutableSetOf<String>()
+    private val ratesMissing = mutableSetOf<String>()
+    private val pricesAsked = mutableMapOf<String, String?>()
+
+    init {
+        viewModelScope.launch { quotes.collect { loadRates() } }
+    }
+
+    /** The tab became visible. */
+    fun open() {
+        watchers++
+        ratesMissing.clear()
+        state.update { it.copy(ratesFailed = false, refreshing = false) }
+        replaceFollowing {
+            val kept = repository.kept()
+            val follow = unread || repository.isStale(kept) || kept?.answer?.running == true
+            state.update { it.copy(kept = kept, status = if (follow) null else ReportsStatus.OK) }
+            loadRates()
+            if (follow) repository.follow().show()
+        }
+    }
+
+    /** The tab is no longer visible. Changes nothing on screen. */
+    fun close() {
+        if (--watchers > 0) return
+        following?.cancel()
+        state.update { it.copy(refreshing = false) }
+    }
+
+    fun refresh() {
+        unread = true
+        state.update { it.copy(refreshing = true) }
+        replaceFollowing { repository.refresh().show() }
+    }
+
+    fun setView(view: ReportView) = state.update { it.copy(view = view) }
+
+    fun setCzk(on: Boolean) = state.update { it.copy(czk = on) }
+
+    /** Prices for one company's detail. A ticker without any is kept as empty and asked again next time. */
+    fun loadPrices(ticker: String, oldestEnd: String?) {
+        if (ticker in pricesAsked && pricesAsked[ticker] == oldestEnd) return
+        pricesAsked[ticker] = oldestEnd
+        viewModelScope.launch {
+            val found = try {
+                priceHistory(ticker, oldestEnd)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                TickerHistoryResult(emptyList(), null)
+            }
+            if (found.points.isEmpty()) pricesAsked.remove(ticker)
+            state.update { it.copy(prices = it.prices + (ticker to found)) }
+            loadRates()
+        }
+    }
+
+    /** Null when saved, else the reason. */
+    suspend fun saveNewsSource(ticker: String, address: String): String? {
+        val reason = repository.saveNewsSource(ticker, address)
+        if (reason == null) {
+            unread = true
+            if (watchers > 0) replaceFollowing { repository.follow().show() }
+        }
+        return reason
+    }
+
+    private fun replaceFollowing(block: suspend () -> Unit) {
+        following?.cancel()
+        following = viewModelScope.launch { block() }
+    }
+
+    private suspend fun Flow<ReportsStatus>.show() = collect { status ->
+        unread = status != ReportsStatus.OK
+        val kept = if (status == ReportsStatus.OK) repository.kept() else state.value.kept
+        state.update { it.copy(kept = kept, status = status, refreshing = false) }
+        loadRates()
+    }
+
+    /** Every currency of a period, quote or price that has no rates yet. Each is asked on its own. */
+    private fun loadRates() {
+        val current = state.value
+        val periods = current.kept?.answer?.companies?.values.orEmpty()
+            .flatMap { it.annual.values + it.quarterly.values }
+        val currencies = periods.map { it.currency } +
+            quotes.value.values.map { it.currency } +
+            current.prices.values.map { it.currency }
+        for (currency in currencies.filterNotNull().distinct()) {
+            if (currency.isEmpty() || currency == "CZK") continue
+            if (currency in current.rates || currency in ratesMissing || !ratesRunning.add(currency)) continue
+            state.update { it.copy(ratesPending = true) }
+            viewModelScope.launch {
+                val history = fxHistory(currency)
+                ratesRunning -= currency
+                if (history.isEmpty()) ratesMissing += currency
+                state.update {
+                    it.copy(
+                        rates = if (history.isEmpty()) it.rates else it.rates + (currency to history),
+                        ratesPending = ratesRunning.isNotEmpty(),
+                        ratesFailed = ratesMissing.isNotEmpty(),
+                    )
+                }
+            }
+        }
+    }
+}
