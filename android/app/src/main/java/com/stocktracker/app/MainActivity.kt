@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.List
+import androidx.compose.material.icons.filled.Assessment
 import androidx.compose.material.icons.filled.PieChart
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.CircularProgressIndicator
@@ -49,6 +50,9 @@ import androidx.navigation.navArgument
 import com.stocktracker.core.data.PortfolioRepository
 import com.stocktracker.core.data.SettingsRepository
 import com.stocktracker.core.designsystem.StockTrackerTheme
+import com.stocktracker.feature.portfolio.CompanyReportDetailRoute
+import com.stocktracker.feature.portfolio.CompanyReportsRoute
+import com.stocktracker.feature.portfolio.CompanyReportsViewModel
 import com.stocktracker.feature.portfolio.ConflictRoute
 import com.stocktracker.feature.portfolio.ImportRoute
 import com.stocktracker.feature.portfolio.InsightsRoute
@@ -65,6 +69,9 @@ private object Routes {
     const val MAIN_GRAPH = "main"
     const val PORTFOLIO = "portfolio"
     const val INSIGHTS = "insights"
+    const val REPORTS = "reports"
+    const val REPORT_DETAIL = "reportDetail"
+    const val REPORT_DETAIL_ARG_TICKER = "ticker"
     const val SETTINGS = "settings"
     const val IMPORT = "import"
     const val IMPORT_ARG_PORTFOLIO_ID = "portfolioId"
@@ -79,6 +86,7 @@ private data class BottomNavTab(val route: String, val label: String, val icon: 
 private val BottomNavTabs = listOf(
     BottomNavTab(Routes.INSIGHTS, "Insights", Icons.Filled.PieChart),
     BottomNavTab(Routes.PORTFOLIO, "Portfolio", Icons.AutoMirrored.Filled.List),
+    BottomNavTab(Routes.REPORTS, "Reports", Icons.Filled.Assessment),
     BottomNavTab(Routes.SETTINGS, "Settings", Icons.Filled.Settings),
 )
 
@@ -100,6 +108,9 @@ class MainActivity : ComponentActivity() {
 
     // Activity-scoped: read by the splash keep-condition below and shared by every route in setContent.
     private val portfolioViewModel: PortfolioListViewModel by viewModels()
+
+    // Shared by the Reports tab and its detail. Created on first use: an unopened tab loads nothing.
+    private val reportsViewModel: CompanyReportsViewModel by viewModels()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         // Hold the system splash until the portfolio is ready (same gate as AppLoadingScreen:
@@ -145,8 +156,16 @@ class MainActivity : ComponentActivity() {
                     val backStackEntry by navController.currentBackStackEntryAsState()
                     val currentRoute = backStackEntry?.destination?.route
 
+                    fun openTab(route: String) {
+                        navController.navigate(route) {
+                            popUpTo(navController.graph.findStartDestination().id) { saveState = true }
+                            launchSingleTop = true
+                            restoreState = true
+                        }
+                    }
+
                     Scaffold(
-                        // Only shown on the three bottom-nav destinations — a push destination
+                        // Only shown on the bottom-nav destinations — a push destination
                         // like Import or PositionDetail hides it, matching the back-stack depth
                         // visually instead of leaving a nav bar that doesn't do anything useful there.
                         bottomBar = {
@@ -155,13 +174,7 @@ class MainActivity : ComponentActivity() {
                                     BottomNavTabs.forEach { tab ->
                                         NavigationBarItem(
                                             selected = currentRoute == tab.route,
-                                            onClick = {
-                                                navController.navigate(tab.route) {
-                                                    popUpTo(navController.graph.findStartDestination().id) { saveState = true }
-                                                    launchSingleTop = true
-                                                    restoreState = true
-                                                }
-                                            },
+                                            onClick = { openTab(tab.route) },
                                             icon = { Icon(tab.icon, contentDescription = tab.label) },
                                             label = { Text(tab.label) },
                                         )
@@ -194,6 +207,30 @@ class MainActivity : ComponentActivity() {
                                 }
                                 composable(Routes.INSIGHTS) {
                                     InsightsRoute(viewModel = portfolioViewModel)
+                                }
+                            }
+                            composable(Routes.REPORTS) {
+                                CompanyReportsRoute(
+                                    portfolioViewModel = portfolioViewModel,
+                                    viewModel = reportsViewModel,
+                                    onOpenCompany = { ticker ->
+                                        navController.navigate("${Routes.REPORT_DETAIL}/${Uri.encode(ticker)}")
+                                    },
+                                    onOpenSettings = { openTab(Routes.SETTINGS) },
+                                )
+                            }
+                            composable(
+                                route = "${Routes.REPORT_DETAIL}/{${Routes.REPORT_DETAIL_ARG_TICKER}}",
+                                arguments = listOf(navArgument(Routes.REPORT_DETAIL_ARG_TICKER) { type = NavType.StringType }),
+                            ) { backStackEntry2 ->
+                                val ticker = backStackEntry2.arguments?.getString(Routes.REPORT_DETAIL_ARG_TICKER)
+                                if (ticker != null) {
+                                    CompanyReportDetailRoute(
+                                        ticker = ticker,
+                                        portfolioViewModel = portfolioViewModel,
+                                        viewModel = reportsViewModel,
+                                        onBack = { navController.popBackStack() },
+                                    )
                                 }
                             }
                             composable(Routes.SETTINGS) {
