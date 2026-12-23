@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<feed xmlns="http://www.w3.org/2005/Atom">
+  <title>Example BBB news</title>
+  <link href="https://bbb.example/"/>
+  <updated>2025-12-01T00:00:00Z</updated>
+  <entry>
+    <title type="html">&lt;em&gt;New&lt;/em&gt; plant opens</title>
+    <link rel="self" href="https://bbb.example/api/1"/>
+    <link rel="alternate" type="text/html" href="/news/plant"/>
+    <published>2025-11-03T09:00:00Z</published>
+    <updated>2025-11-20T09:00:00Z</updated>
+  </entry>
+</feed>
