@@ -56,14 +56,18 @@ describe('figures', () => {
     expect(sent).toEqual([{ type: 'company', ticker: 'AAA.XX', error: 'unreachable' }])
   })
 
-  it('a 429 ends the figures but not the news', async () => {
+  it('a 429 ends the figure requests but not the news, and the rest say they were skipped', async () => {
     const fetchPage = vi.fn(async (url) =>
       url === FEED ? answer(url, rss) : answer(url, '', 429))
-    const sent = await run({ companies: ['AAA.XX', 'BBB.XX'], news: [{ ticker: 'CCC.XX', address: FEED }] }, fetchPage)
+    const sent = await run({ companies: ['AAA.XX', 'BBB.XX', 'CCC.XX'], news: [{ ticker: 'CCC.XX', address: FEED }] }, fetchPage)
     expect(sent.filter((m) => m.type === 'company')).toEqual([
       { type: 'company', ticker: 'AAA.XX', error: 'rate-limited' },
+      { type: 'company', ticker: 'BBB.XX', error: 'rate-limited' },
+      { type: 'company', ticker: 'CCC.XX', error: 'rate-limited' },
     ])
     expect(sent.find((m) => m.type === 'news').items).toHaveLength(1)
+    // One figures request and the feed: nothing more is asked after the 429.
+    expect(fetchPage.mock.calls.filter(([url]) => url !== FEED)).toHaveLength(1)
     expect(fetchPage).toHaveBeenCalledTimes(2)
   })
 

@@ -60,10 +60,12 @@ async function companyNews(address, get, today) {
 export async function collect({ companies, news }, { fetchPage = fetchPublic, send, pauseMs = 1000, nowMs = Date.now() }) {
   const figures = async () => {
     const get = paced(fetchPage, pauseMs)
+    let limited = false
     for (const ticker of companies) {
-      const result = await companyFigures(ticker, get, nowMs)
+      // After a 429 nothing more is asked, but every skipped company still says why it is old.
+      const result = limited ? { error: 'rate-limited' } : await companyFigures(ticker, get, nowMs)
+      limited = result.error === 'rate-limited'
       send({ type: 'company', ticker, ...result })
-      if (result.error === 'rate-limited') break
     }
   }
   const headlines = async () => {
