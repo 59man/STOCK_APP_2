@@ -14,10 +14,14 @@ const TICKER = /^[A-Z0-9.^=-]{1,20}$/
 
 const normalise = (ticker) => ticker.trim().toUpperCase()
 
+// A collector busy in a loop never notices that the server is gone, and the time limit goes with it.
+const collectors = new Set()
+process.on('exit', () => collectors.forEach((child) => child.kill('SIGKILL')))
+
 export function createReports({ backupDir, store, scheduleFlush, collectorPath, runLimitMs = 300_000, now = Date.now, checkUrl = checkPublicUrl, log, logErr }) {
   const file = join(backupDir, 'reports.json')
   const reports = loadReports(file, logErr)
-  const queued = new Set() // tickers whose address was saved during a run
+  const queued = new Set() // tickers whose saved address no run has taken yet
   let running = false
   let lastFullRun = 0
   let lastMissingRun = -Infinity
@@ -62,13 +66,27 @@ export function createReports({ backupDir, store, scheduleFlush, collectorPath, 
     }
   }
 
+  // Starts news for the addresses still waiting. One leaves the queue only when a run takes it.
+  const startQueued = () => start({ companies: [], news: newsJobs(stocks().filter((ticker) => queued.has(ticker))) })
+
+  // Never throws: it is called from the timer and from event handlers, where that would end the server.
   function start({ companies, news }, full = false) {
     if (running || !(companies.length || news.length)) return
-    running = true
-    if (full) lastFullRun = now()
     // No environment and little memory: this process reads foreign pages, so it gets neither the
     // key nor the machine. Its output is dropped because a stack trace could name a holding.
-    const child = fork(collectorPath, [], { env: {}, execArgv: ['--max-old-space-size=128'], stdio: ['ignore', 'ignore', 'ignore', 'ipc'] })
+    let child
+    try {
+      child = fork(collectorPath, [], { env: {}, execArgv: ['--max-old-space-size=128'], stdio: ['ignore', 'ignore', 'ignore', 'ipc'] })
+    } catch (err) {
+      return logErr('company reports: collector could not start:', err.code ?? err.name)
+    }
+    child.on('error', (err) => logErr('company reports: collector failed:', err.code ?? err.name))
+    // No process, for example out of file handles: there may be no way to send, and nothing to wait for.
+    if (!child.pid) return
+    running = true
+    if (full) lastFullRun = now()
+    collectors.add(child)
+    news.forEach(({ ticker }) => queued.delete(ticker))
     const limit = setTimeout(() => child.kill('SIGKILL'), runLimitMs)
     let received = 0
     let failed = 0
@@ -89,19 +107,17 @@ export function createReports({ backupDir, store, scheduleFlush, collectorPath, 
       if (message.error) failed++
       save()
     })
-    child.on('error', (err) => logErr('company reports: collector failed:', err.code ?? err.name))
     // 'close' rather than 'exit': it comes after the last message has been delivered.
     child.on('close', (code) => {
       clearTimeout(limit)
+      collectors.delete(child)
       running = false
       if (full && code === 0) {
         reports.checkedAt = new Date(now()).toISOString()
         save()
       }
       log(`company reports: run ${code === 0 ? 'finished' : 'stopped early'}, ${received} of ${companies.length + news.length} results, ${failed} with errors`)
-      const waiting = newsJobs(stocks().filter((ticker) => queued.has(ticker)))
-      queued.clear()
-      start({ companies: [], news: waiting })
+      startQueued()
     })
     child.send({ companies, news })
   }
@@ -146,8 +162,8 @@ export function createReports({ backupDir, store, scheduleFlush, collectorPath, 
         save()
       }
       if (address) {
-        if (running) queued.add(ticker)
-        else start({ companies: [], news: newsJobs([ticker]) })
+        queued.add(ticker)
+        startQueued()
       }
       res.json({ ok: true })
     } catch (err) {

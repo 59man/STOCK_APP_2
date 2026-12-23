@@ -1,12 +1,19 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import express from 'express'
-import { spawn } from 'node:child_process'
+import { fork, spawn } from 'node:child_process'
+import { EventEmitter } from 'node:events'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { createReports } from './reports.js'
 import { RefusedAddress } from './publicFetch.js'
+
+// The real fork, except where a test makes a start fail.
+vi.mock('node:child_process', async (importOriginal) => {
+  const actual = await importOriginal()
+  return { ...actual, fork: vi.fn(actual.fork) }
+})
 
 const SERVER = join(dirname(fileURLToPath(import.meta.url)), 'index.js')
 const HOUR = 3_600_000
@@ -271,6 +278,70 @@ describe('runs', () => {
   })
 })
 
+// The two ways Node fails to start a child: fork throws, or it hands back a child with no process
+// and no send, which reports the reason a tick later.
+const CANNOT_START = [
+  ['fork throws', () => { throw Object.assign(new Error('spawn ENOEXEC'), { code: 'ENOEXEC' }) }],
+  ['the child has no process', () => {
+    const dead = new EventEmitter()
+    process.nextTick(() => {
+      dead.emit('error', Object.assign(new Error('spawn EMFILE'), { code: 'EMFILE' }))
+      dead.emit('close', -24, null)
+    })
+    return dead
+  }],
+]
+
+describe.each(CANNOT_START)('a collector that cannot start: %s', (_name, fail) => {
+  beforeEach(() => holdings(lot('AAA.XX')))
+  afterEach(() => vi.mocked(fork).mockClear())
+
+  it('answers, logs why, and a later run works', async () => {
+    await create()
+    vi.mocked(fork).mockImplementationOnce(fail)
+
+    const res = await refresh()
+
+    expect(res.status).toBe(202)
+    expect(await res.json()).toEqual({ running: false })
+    await vi.waitFor(() => expect(errors.join()).toMatch(/ENOEXEC|EMFILE/))
+    expect((await (await refresh()).json()).running).toBe(true)
+    await ended(1)
+  })
+
+  it('does not throw out of the timer, which tries again an hour later', async () => {
+    await create()
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
+    vi.mocked(fork).mockImplementationOnce(fail)
+
+    api.startTimer()
+    vi.advanceTimersByTime(HOUR)
+
+    await ended(1)
+    expect(jobs()).toHaveLength(1)
+  })
+
+  it('keeps the addresses that were waiting for the run before it', async () => {
+    stub(`await released('release'); exit(0)`)
+    await create()
+    await refresh()
+    await started(1)
+    await put({ ticker: 'AAA.XX', address: NEWS_A })
+    vi.mocked(fork).mockClear()
+    vi.mocked(fork).mockImplementationOnce(fail)
+
+    release()
+    await ended(1)
+    await vi.waitFor(() => expect(errors.join()).toMatch(/ENOEXEC|EMFILE/))
+    expect(fork).toHaveBeenCalledTimes(1)
+    holdings(lot('AAA.XX'), lot('BBB.XX'))
+    expect((await get()).running).toBe(true)
+    await ended(3)
+
+    expect(jobs().slice(1)).toEqual([{ companies: ['AAA.XX', 'BBB.XX'], news: [] }, { companies: [], news: [{ ticker: 'AAA.XX', address: NEWS_A }] }])
+  })
+})
+
 describe('news addresses', () => {
   beforeEach(() => holdings(lot('AAA.XX')))
 
@@ -408,6 +479,28 @@ describe('real server', () => {
     const answer = await (await fetch(base, { headers })).json()
     expect(answer.newsSources).toEqual({})
   })
+
+  it('a busy collector does not outlive the server', async () => {
+    // Bounded, so it ends by itself even if this test dies before cleaning up.
+    stub(`fs.writeFileSync(__dirname + '/pid', String(process.pid)); const end = Date.now() + 30000; while (Date.now() < end) {}`)
+    await startServer()
+    await fetch(`${base}/refresh`, { method: 'POST', headers })
+    const pid = await vi.waitFor(() => {
+      const found = Number(readFileSync(join(dir, 'pid'), 'utf8'))
+      expect(found).toBeGreaterThan(0)
+      return found
+    }, { timeout: 5000 })
+
+    try {
+      const exited = new Promise((resolve) => child.once('exit', resolve))
+      child.kill('SIGTERM')
+      await exited
+
+      await vi.waitFor(() => expect(() => process.kill(pid, 0)).toThrow('ESRCH'), { timeout: 2000 })
+    } finally {
+      try { process.kill(pid, 'SIGKILL') } catch { /* already gone */ }
+    }
+  }, 15_000)
 
   it.each([
     ['crashes', 'throw new Error("boom")'],

@@ -24,7 +24,8 @@ export function loadReports(path, logErr) {
       return readReports(candidate)
     } catch (err) {
       if (err.code === 'ENOENT') continue
-      logErr(`${candidate} unreadable:`, err.message)
+      // The message of a parse error quotes the file, which would put holdings in the log.
+      logErr(`${candidate} unreadable:`, err.code ?? err.name)
       if (candidate !== path) continue
       // Moved, not copied: the next save would otherwise copy it over the good .bak.
       try {

@@ -84,6 +84,15 @@ describe('mergeNews', () => {
 })
 
 describe('loadReports and saveReports', () => {
+  it('logs a damaged file without quoting it', () => {
+    writeFileSync(file, '{"companies": AAA.XX')
+
+    loadReports(file, logErr)
+
+    expect(logErr.mock.calls.join()).toContain('SyntaxError')
+    expect(logErr.mock.calls.join()).not.toContain('AAA')
+  })
+
   it('a save keeps the previous version as .bak', () => {
     saveReports(file, withTicker('AAA.XX'))
     saveReports(file, withTicker('BBB.XX'))
