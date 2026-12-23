@@ -47,7 +47,7 @@ The Android app is native Kotlin + Jetpack Compose.
 </tr>
 </table>
 
-- **Offline-first.** Everything is calculated on the phone. Quotes and history come straight from Yahoo, and your server is used only for sync.
+- **Offline-first.** Everything is calculated on the phone. Quotes and history come straight from Yahoo, and your server is used only for sync and company reports.
 - **Full add/edit/sell/delete.** It's not a read-only mirror of the web app.
 - **Statement import on the phone.** Handles all five broker formats.
 - **Conflict-safe sync.** Edits made offline on both devices are merged. If the same record changed in both places, the app asks you which version to keep.

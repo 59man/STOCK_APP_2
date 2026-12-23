@@ -53,6 +53,7 @@ class CompanyReportsViewModelTest {
 
         override suspend fun refresh(): Response<ResponseBody> {
             refreshes++
+            hold?.await()
             return reply("""{"running":true}""")
         }
 
@@ -179,15 +180,17 @@ class CompanyReportsViewModelTest {
     @Test
     fun `a refresh that was cut off is followed on the next open`() {
         openAndLoad()
+        // Held, or the whole refresh can finish inside refresh() when the IO thread is quicker than this one.
+        api.hold = CompletableDeferred()
         viewModel.refresh()
         viewModel.close()
         assertFalse(state.refreshing)
         settle()
-        val before = api.gets
+        assertEquals("nothing was read after the cut", 1, api.gets)
 
         viewModel.open()
 
-        waitFor("a new read") { api.gets > before }
+        waitFor("a new read") { api.gets == 2 }
     }
 
     @Test
