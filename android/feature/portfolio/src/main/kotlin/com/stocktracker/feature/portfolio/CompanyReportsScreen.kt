@@ -59,6 +59,7 @@ import com.stocktracker.core.calc.ReportInput
 import com.stocktracker.core.calc.ReportView
 import com.stocktracker.core.calc.buildCompanyFigures
 import com.stocktracker.core.calc.formatAmount
+import com.stocktracker.core.data.KeptReports
 import com.stocktracker.core.data.ReportsStatus
 import com.stocktracker.core.designsystem.ComponentRadius
 import com.stocktracker.core.designsystem.Spacing
@@ -91,6 +92,8 @@ internal const val CELL_TINT = 0.06f
 
 internal const val LENDER_NOTE = "For banks and lenders, cash flow mostly shows deposits and loans moving."
 
+internal const val RATES_FAILED = "Old exchange rates could not be loaded. CZK and P/E need an internet connection."
+
 private val DAY = DateTimeFormatter.ofPattern("d MMM yyyy", Locale.US)
 private val TIME = DateTimeFormatter.ofPattern("HH:mm", Locale.US)
 private val MONTH = DateTimeFormatter.ofPattern("MMM yyyy", Locale.US)
@@ -109,7 +112,31 @@ private fun checkedLabel(iso: String): String {
     return "checked $date ${at.format(TIME)}"
 }
 
-private val CompanyReport.hasFigures: Boolean get() = annual.isNotEmpty() || quarterly.isNotEmpty()
+internal val CompanyReport.hasFigures: Boolean get() = annual.isNotEmpty() || quarterly.isNotEmpty()
+
+/** Why the server's answer is not the current one, else null. */
+internal fun statusWarning(status: ReportsStatus?, kept: KeptReports?): String? = when (status) {
+    ReportsStatus.KEY_REFUSED -> "The server refused the API key. Check it in Settings."
+    ReportsStatus.SERVER_TOO_OLD -> "Your server needs an update to show company reports."
+    ReportsStatus.UNREACHABLE -> "Server not reachable." +
+        kept?.let { " Showing figures from ${dayText(Instant.ofEpochMilli(it.fetchedAt).toString())}." }.orEmpty()
+    else -> null
+}
+
+/** Which figures and in which currency, the same on the overview and on one company. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun ReportSwitches(view: ReportView, czk: Boolean, onView: (ReportView) -> Unit, onCzk: (Boolean) -> Unit) {
+    FlowRow {
+        ToggleChip("Whole company", view == ReportView.COMPANY) { onView(ReportView.COMPANY) }
+        ToggleChip("Per share", view == ReportView.SHARE) { onView(ReportView.SHARE) }
+        ToggleChip("My slice", view == ReportView.SLICE) { onView(ReportView.SLICE) }
+    }
+    FlowRow {
+        ToggleChip("Own currency", !czk) { onCzk(false) }
+        ToggleChip("CZK", czk) { onCzk(true) }
+    }
+}
 
 @Composable
 fun CompanyReportsRoute(
@@ -168,15 +195,7 @@ internal fun CompanyReportsScreen(
             ) {
                 item(key = "switches") {
                     Column {
-                        FlowRow {
-                            ToggleChip("Whole company", reports.view == ReportView.COMPANY) { onView(ReportView.COMPANY) }
-                            ToggleChip("Per share", reports.view == ReportView.SHARE) { onView(ReportView.SHARE) }
-                            ToggleChip("My slice", reports.view == ReportView.SLICE) { onView(ReportView.SLICE) }
-                        }
-                        FlowRow {
-                            ToggleChip("Own currency", !reports.czk) { onCzk(false) }
-                            ToggleChip("CZK", reports.czk) { onCzk(true) }
-                        }
+                        ReportSwitches(reports.view, reports.czk, onView, onCzk)
                         FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                             val checkedAt = answer?.checkedAt
                                 ?: answer?.companies?.values?.mapNotNull { it.checkedAt }?.maxOrNull()
@@ -198,22 +217,10 @@ internal fun CompanyReportsScreen(
                             Button(onClick = onOpenSettings) { Text("Open Settings") }
                         }
                     }
-                    ReportsStatus.KEY_REFUSED -> item(key = "status") {
-                        Warning("The server refused the API key. Check it in Settings.")
-                    }
-                    ReportsStatus.SERVER_TOO_OLD -> item(key = "status") {
-                        Warning("Your server needs an update to show company reports.")
-                    }
-                    ReportsStatus.UNREACHABLE -> item(key = "status") {
-                        val since = reports.kept?.let { dayText(Instant.ofEpochMilli(it.fetchedAt).toString()) }
-                        Warning("Server not reachable." + since?.let { " Showing figures from $it." }.orEmpty())
-                    }
-                    ReportsStatus.OK -> Unit
                     null -> if (answer == null) item(key = "status") { Note("Loading company figures…") }
+                    else -> statusWarning(reports.status, reports.kept)?.let { item(key = "status") { Warning(it) } }
                 }
-                if (reports.czk && reports.ratesFailed) item(key = "rates") {
-                    Warning("Old exchange rates could not be loaded. CZK and P/E need an internet connection.")
-                }
+                if (reports.czk && reports.ratesFailed) item(key = "rates") { Warning(RATES_FAILED) }
 
                 if (portfolioLoading) {
                     item(key = "loading") { CircularProgressIndicator() }
@@ -274,17 +281,17 @@ internal fun CompanyReportsScreen(
 }
 
 @Composable
-private fun Note(text: String) {
+internal fun Note(text: String) {
     Text(text, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
 }
 
 @Composable
-private fun Warning(text: String) {
+internal fun Warning(text: String) {
     Text(text, style = MaterialTheme.typography.bodyMedium, color = StockTrackerColors.loss)
 }
 
 @Composable
-private fun Footnote(text: String) {
+internal fun Footnote(text: String) {
     Text(text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
 }
 
@@ -448,6 +455,13 @@ internal fun ReportNote(mark: String, note: String, modifier: Modifier = Modifie
     }
 }
 
+internal fun figureText(figure: FigureId, value: Double): String =
+    if (figure == FigureId.PE) String.format(Locale.US, "%.1f", BigDecimal(value)) else formatAmount(value)
+
+/** The rate or the price is still on its way, so saying it is missing would be premature. */
+internal fun isPending(cell: Cell, ratesPending: Boolean, pricePending: Boolean): Boolean =
+    (cell.gap == Gap.NO_RATE && ratesPending) || (cell.gap == Gap.NO_PRICE && pricePending)
+
 /**
  * One figure, or the name of its gap. [currency] is the period's own, which the raw value of a
  * doubtful figure is in. While a rate or a quote is on its way, saying it is missing is premature.
@@ -470,12 +484,11 @@ internal fun ReportCellText(
 
     val value = cell.value
     if (value != null) {
-        val text = if (figure == FigureId.PE) String.format(Locale.US, "%.1f", BigDecimal(value)) else formatAmount(value)
-        Show(text, if (value < 0) StockTrackerColors.loss else Color.Unspecified)
+        Show(figureText(figure, value), if (value < 0) StockTrackerColors.loss else Color.Unspecified)
         return
     }
     val gap = cell.gap ?: Gap.NO_DATA
-    if ((gap == Gap.NO_RATE && ratesPending) || (gap == Gap.NO_PRICE && pricePending)) return Show("…", muted)
+    if (isPending(cell, ratesPending, pricePending)) return Show("…", muted)
     when (gap) {
         Gap.SPLIT -> ReportNote("split?", "share count changed, possible split", modifier)
         Gap.DOUBTFUL -> {

@@ -12,6 +12,7 @@ import androidx.compose.ui.test.performTouchInput
 import com.stocktracker.core.calc.formatAmount
 import com.stocktracker.core.designsystem.StockTrackerTheme
 import com.stocktracker.core.designsystem.chart.BarChart
+import com.stocktracker.core.designsystem.chart.barLabelPlaces
 import com.stocktracker.core.designsystem.chart.barRange
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -33,6 +34,15 @@ class BarChartTest {
         assertEquals(0.0 to 4.0, barRange(listOf(3.0, 4.0)))
         assertEquals(-4.0 to 0.0, barRange(listOf(-3.0, -4.0)))
         assertEquals(0.0 to 1.0, barRange(listOf(null, 0.0)))
+    }
+
+    @Test
+    fun `axis labels are picked among the places that have one`() {
+        // Every second quarter is missing, as for a company that reports every half year.
+        val labels = List(19) { if (it % 2 == 0) "p$it" else "" }
+        assertEquals(listOf(0, 4, 8, 12, 16, 18), barLabelPlaces(labels))
+        assertEquals(emptyList<Int>(), barLabelPlaces(listOf("", "")))
+        assertEquals(listOf(0, 1, 2), barLabelPlaces(listOf("a", "b", "c")))
     }
 
     private fun show(values: List<Double?>, labels: List<String>) = compose.setContent {

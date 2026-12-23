@@ -10,6 +10,7 @@ import com.stocktracker.core.network.ReportsApi
 import com.stocktracker.core.network.TickerHistoryResult
 import java.io.IOException
 import java.time.Duration
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.MutableStateFlow
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.ResponseBody
@@ -64,13 +65,15 @@ class CompanyReportsViewModelTest {
     private val ratesAsked = mutableListOf<String>()
     private var rate: PriceHistory = listOf("2025-12-31" to 23.0)
     private val pricesAsked = mutableListOf<String>()
+    private var prices: suspend (String?) -> TickerHistoryResult =
+        { TickerHistoryResult(listOf("2025-12-31" to 10.0), "EUR") }
 
     private val viewModel by lazy {
         CompanyReportsViewModel(
             CompanyReportsRepository(api, file, { serverUrl }, { time }),
             quotes,
             { currency -> ratesAsked += currency; if (currency == "CHF") emptyList() else rate },
-            { ticker, _ -> pricesAsked += ticker; TickerHistoryResult(listOf("2025-12-31" to 10.0), "EUR") },
+            { ticker, oldestEnd -> pricesAsked += ticker; prices(oldestEnd) },
         )
     }
     private val state get() = viewModel.uiState.value
@@ -268,5 +271,35 @@ class CompanyReportsViewModelTest {
         viewModel.setCzk(true)
         assertEquals(com.stocktracker.core.calc.ReportView.SLICE, state.view)
         assertTrue(state.czk)
+    }
+
+    @Test
+    fun `a late answer for an older end is dropped`() {
+        val older = CompletableDeferred<TickerHistoryResult>()
+        val newer = CompletableDeferred<TickerHistoryResult>()
+        prices = { end -> if (end == "2024-12-31") older.await() else newer.await() }
+        viewModel.loadPrices("AAA.XX", "2024-12-31")
+        viewModel.loadPrices("AAA.XX", "2020-12-31")
+
+        newer.complete(TickerHistoryResult(listOf("2020-12-31" to 1.0, "2025-12-31" to 10.0), "EUR"))
+        settle()
+        older.complete(TickerHistoryResult(listOf("2025-12-31" to 10.0), "EUR"))
+        settle()
+
+        assertEquals(2, state.prices.getValue("AAA.XX").points.size)
+    }
+
+    @Test
+    fun `an empty reload keeps the prices and the next opening tries again`() {
+        viewModel.loadPrices("AAA.XX", "2024-12-31")
+        settle()
+        prices = { TickerHistoryResult(emptyList(), null) }
+        viewModel.loadPrices("AAA.XX", "2020-12-31")
+        settle()
+        assertEquals("EUR", state.prices.getValue("AAA.XX").currency)
+
+        viewModel.loadPrices("AAA.XX", "2020-12-31")
+        settle()
+        assertEquals(3, pricesAsked.size)
     }
 }

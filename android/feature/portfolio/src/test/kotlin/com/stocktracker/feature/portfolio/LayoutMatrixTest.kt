@@ -287,4 +287,41 @@ class LayoutMatrixTest(
         for (text in listOf("-2.50B", "doubtful", "latest year", "Operating")) composeTestRule.assertTextNotTruncated(text)
     }
 
+
+    /** A tall surface, as the screen scrolls; the price chart loads from the internet and is stood in for. */
+    @Test
+    fun companyReportDetail_isNeverClipped() {
+        applyConfig(heightDp = 5000)
+        val period = com.stocktracker.core.model.PeriodFigures(
+            currency = "USD", revenue = 70e9, ebit = -2.5e9, depreciation = 1e8, earnings = -2.5e9,
+            shares = 1e8, operatingCashFlow = -2.5e9, investmentSpending = -1e9, netCashFlow = -2.5e9,
+        )
+        val report = com.stocktracker.core.model.CompanyReport(
+            annual = mapOf("2025-12-31" to period, "2024-12-31" to period.copy(revenue = 4e9)),
+        )
+        composeTestRule.setContent {
+            WithoutImageRequests {
+                CompanyReportDetailScreen(
+                    ticker = "AAA.XX",
+                    portfolio = PortfolioListUiState(
+                        rows = listOf(fakeRow(ticker = "AAA.XX", name = "A Company With A Very Long Legal Name Incorporated")),
+                        isLoading = false,
+                    ),
+                    reports = CompanyReportsUiState(
+                        kept = com.stocktracker.core.data.KeptReports(
+                            "http://nas.local:4000", 0L,
+                            com.stocktracker.core.model.ReportsAnswer(companies = mapOf("AAA.XX" to report)),
+                        ),
+                        status = com.stocktracker.core.data.ReportsStatus.OK,
+                        prices = mapOf("AAA.XX" to com.stocktracker.core.network.TickerHistoryResult(emptyList(), null)),
+                    ),
+                    priceChart = { _, _ -> },
+                )
+            }
+        }
+        composeTestRule.assertNoClippedText()
+        for (text in listOf("-2.50B", "70.00B", "doubtful", "Whole company", "Operating cash flow", "Save")) {
+            composeTestRule.assertTextNotTruncated(text)
+        }
+    }
 }

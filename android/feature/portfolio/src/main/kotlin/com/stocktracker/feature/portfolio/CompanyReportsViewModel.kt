@@ -106,7 +106,8 @@ class CompanyReportsViewModel internal constructor(
 
     /** Prices for one company's detail. A ticker without any is kept as empty and asked again next time. */
     fun loadPrices(ticker: String, oldestEnd: String?) {
-        if (ticker in pricesAsked && pricesAsked[ticker] == oldestEnd) return
+        fun isAsked() = ticker in pricesAsked && pricesAsked[ticker] == oldestEnd
+        if (isAsked()) return
         pricesAsked[ticker] = oldestEnd
         viewModelScope.launch {
             val found = try {
@@ -116,7 +117,12 @@ class CompanyReportsViewModel internal constructor(
             } catch (e: Exception) {
                 TickerHistoryResult(emptyList(), null)
             }
-            if (found.points.isEmpty()) pricesAsked.remove(ticker)
+            // A later call asked for another range; its answer counts, whichever comes first.
+            if (!isAsked()) return@launch
+            if (found.points.isEmpty()) {
+                pricesAsked.remove(ticker)
+                if (state.value.prices[ticker]?.points?.isNotEmpty() == true) return@launch
+            }
             state.update { it.copy(prices = it.prices + (ticker to found)) }
             loadRates()
         }

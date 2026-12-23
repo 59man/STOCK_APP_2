@@ -41,6 +41,15 @@ fun barRange(values: List<Double?>): Pair<Double, Double> {
 }
 
 /**
+ * Which places get their label on the axis: spread among the labelled ones, so that many empty
+ * places cannot take all the picks.
+ */
+fun barLabelPlaces(labels: List<String>): List<Int> {
+    val named = labels.indices.filter { labels[it].isNotEmpty() }
+    return sparseLabelIndices(named.size).map { named[it] }
+}
+
+/**
  * One bar per place. A null value leaves its place empty, which is not the same as zero; an empty
  * label marks a place with nothing to name. Tapping or dragging sideways shows a place's label
  * and value; a second tap on the same place hides it.
@@ -133,8 +142,7 @@ fun BarChart(
 
         // Right to left, so the newest label stays and any that would run into it is dropped.
         var claimedLeftEdge = Float.MAX_VALUE
-        sparseLabelIndices(values.size).reversed().forEach { i ->
-            if (label(i).isEmpty()) return@forEach
+        barLabelPlaces(values.indices.map(::label)).reversed().forEach { i ->
             val measured = textMeasurer.measure(label(i), style = labelStyle)
             val x = (centerOf(i) - measured.size.width / 2f).coerceIn(0f, size.width - measured.size.width)
             if (x + measured.size.width + 4.dp.toPx() <= claimedLeftEdge) {

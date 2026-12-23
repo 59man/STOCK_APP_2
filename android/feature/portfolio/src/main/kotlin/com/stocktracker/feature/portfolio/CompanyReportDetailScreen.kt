@@ -1,0 +1,488 @@
+package com.stocktracker.feature.portfolio
+
+import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ArrowBack
+import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.platform.UriHandler
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.LifecycleStartEffect
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.stocktracker.core.calc.Cell
+import com.stocktracker.core.calc.CompanyFigures
+import com.stocktracker.core.calc.FigureId
+import com.stocktracker.core.calc.Gap
+import com.stocktracker.core.calc.PeriodKind
+import com.stocktracker.core.calc.PeriodRow
+import com.stocktracker.core.calc.ReportInput
+import com.stocktracker.core.calc.ReportView
+import com.stocktracker.core.calc.buildCompanyFigures
+import com.stocktracker.core.calc.periodSlots
+import com.stocktracker.core.data.ReportsStatus
+import com.stocktracker.core.designsystem.Spacing
+import com.stocktracker.core.designsystem.chart.BarChart
+import com.stocktracker.core.designsystem.components.ToggleChip
+import com.stocktracker.core.model.CompanyNews
+import com.stocktracker.core.model.PortfolioRow
+import com.stocktracker.core.model.PositionType
+import java.time.LocalDate
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+import kotlinx.coroutines.launch
+
+// Texts and rules of src/components/CompanyReportDetail.tsx.
+
+private data class DetailFigure(val id: FigureId, val name: String, val group: ReportGroup)
+
+private val DETAIL_FIGURES = listOf(
+    DetailFigure(FigureId.REVENUE, "Revenue", ReportGroup.RESULTS),
+    DetailFigure(FigureId.EBIT, "EBIT", ReportGroup.RESULTS),
+    DetailFigure(FigureId.EBITDA, "EBITDA", ReportGroup.RESULTS),
+    DetailFigure(FigureId.EARNINGS, "Earnings", ReportGroup.RESULTS),
+    DetailFigure(FigureId.EPS, "EPS", ReportGroup.RESULTS),
+    DetailFigure(FigureId.PE, "P/E", ReportGroup.PRICE),
+    DetailFigure(FigureId.PRICE, "Price at period end", ReportGroup.PRICE),
+    DetailFigure(FigureId.OPERATING_CASH_FLOW, "Operating cash flow", ReportGroup.CASH_FLOW),
+    DetailFigure(FigureId.FREE_CASH_FLOW, "Free cash flow", ReportGroup.CASH_FLOW),
+    DetailFigure(FigureId.NET_CASH_FLOW, "Net cash flow", ReportGroup.CASH_FLOW),
+)
+
+private val VIEW_NAMES = mapOf(
+    ReportView.COMPANY to "whole company",
+    ReportView.SHARE to "per share",
+    ReportView.SLICE to "my slice",
+)
+
+private val HEADLINE_DAY = DateTimeFormatter.ofPattern("d MMM yyyy", Locale.US)
+
+/** A headline's date has no time, so it is shown as written, in no time zone. */
+private fun headlineDate(date: String): String =
+    runCatching { LocalDate.parse(date.take(10)).format(HEADLINE_DAY) }.getOrDefault(date)
+
+/** Opens web addresses only; without an app for them the screen stays as it is. */
+private fun UriHandler.openWeb(address: String) {
+    if (!address.startsWith("http://", ignoreCase = true) && !address.startsWith("https://", ignoreCase = true)) return
+    runCatching { openUri(address) }
+}
+
+@Composable
+fun CompanyReportDetailRoute(
+    ticker: String,
+    portfolioViewModel: PortfolioListViewModel,
+    viewModel: CompanyReportsViewModel,
+    onBack: () -> Unit,
+) {
+    val portfolio by portfolioViewModel.uiState.collectAsStateWithLifecycle()
+    val reports by viewModel.uiState.collectAsStateWithLifecycle()
+    LifecycleStartEffect(viewModel) {
+        viewModel.open()
+        onStopOrDispose { viewModel.close() }
+    }
+    CompanyReportDetailScreen(
+        ticker = ticker,
+        portfolio = portfolio,
+        reports = reports,
+        onView = viewModel::setView,
+        onCzk = viewModel::setCzk,
+        onLoadPrices = viewModel::loadPrices,
+        onSaveNewsSource = viewModel::saveNewsSource,
+        onBack = onBack,
+        priceChart = { symbol, currency ->
+            // Both the same, so the chart shows the prices in the currency they are in.
+            PriceChartCard(symbol, tickerCurrency = currency, displayCurrency = currency, rates = portfolio.rates)
+        },
+    )
+}
+
+/** [priceChart] gets the row's ticker and a currency; it is a parameter because the real one uses the internet. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun CompanyReportDetailScreen(
+    ticker: String,
+    portfolio: PortfolioListUiState,
+    reports: CompanyReportsUiState,
+    priceChart: @Composable (ticker: String, currency: String) -> Unit,
+    onView: (ReportView) -> Unit = {},
+    onCzk: (Boolean) -> Unit = {},
+    onLoadPrices: (ticker: String, oldestEnd: String?) -> Unit = { _, _ -> },
+    onSaveNewsSource: suspend (ticker: String, address: String) -> String? = { _, _ -> null },
+    onBack: () -> Unit = {},
+) {
+    val key = ticker.trim().uppercase()
+    val answer = reports.kept?.answer
+    val row = portfolio.rows.firstOrNull { it.type == PositionType.STOCK && it.ticker.trim().uppercase() == key }
+    val report = answer?.companies?.get(key)?.takeIf { it.hasFigures }
+    val loading = portfolio.isLoading || portfolio.isSwitchingPortfolio
+
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = {
+                    // Two lines of large text do not fit the bar's fixed height.
+                    val lines = if (LocalDensity.current.fontScale > 1.3f) 1 else 2
+                    Text(row?.name ?: key, maxLines = lines, overflow = TextOverflow.Ellipsis)
+                },
+                navigationIcon = {
+                    IconButton(onClick = onBack) { Icon(Icons.Filled.ArrowBack, contentDescription = "Back") }
+                },
+            )
+        },
+    ) { padding ->
+        Column(
+            modifier = Modifier.padding(padding).fillMaxSize().verticalScroll(rememberScrollState()).padding(Spacing.md),
+            verticalArrangement = Arrangement.spacedBy(Spacing.sm),
+        ) {
+            statusWarning(reports.status, reports.kept)?.let { Warning(it) }
+            if (reports.status == ReportsStatus.NO_SERVER) {
+                Note("Set your server address in Settings to see company reports.")
+            }
+            when {
+                loading -> CircularProgressIndicator()
+                answer == null && reports.status == null -> Note("Loading company figures…")
+                row == null || report == null -> Note("No figures for this company.")
+                else -> {
+                    if (report.error != null) report.checkedAt?.let { Footnote("last checked ${dayText(it)}") }
+
+                    val oldestEnd = (report.annual.keys + report.quarterly.keys).minOrNull()
+                    LaunchedEffect(key, oldestEnd) { onLoadPrices(key, oldestEnd) }
+                    val prices = reports.prices[key]
+                    val today = LocalDate.now().toString()
+                    val figures = remember(report, row.positions, reports.view, reports.czk, today, reports.rates, prices) {
+                        buildCompanyFigures(
+                            ReportInput(
+                                report = report, lots = row.positions, view = reports.view, czk = reports.czk,
+                                today = today, rates = reports.rates,
+                                prices = prices?.points.orEmpty(), priceCurrency = prices?.currency,
+                                livePrice = null, livePriceCurrency = null,
+                            ),
+                        )
+                    }
+
+                    ReportSwitches(reports.view, reports.czk, onView, onCzk)
+                    if (reports.czk && reports.ratesFailed) Warning(RATES_FAILED)
+                    FiguresPart(
+                        row = row,
+                        figures = figures,
+                        view = reports.view,
+                        czk = reports.czk,
+                        ratesPending = reports.ratesPending,
+                        pricesPending = prices == null,
+                        priceCurrency = prices?.currency,
+                        priceChart = priceChart,
+                    )
+                    NewsPart(
+                        news = answer.news[key],
+                        address = answer.newsSources[key].orEmpty(),
+                        serverAnswers = reports.status == null || reports.status == ReportsStatus.OK,
+                        onSave = { onSaveNewsSource(key, it) },
+                    )
+                }
+            }
+        }
+    }
+}
+
+/** The bar chart of one figure, the share price and the table of every period. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun FiguresPart(
+    row: PortfolioRow,
+    figures: CompanyFigures,
+    view: ReportView,
+    czk: Boolean,
+    ratesPending: Boolean,
+    pricesPending: Boolean,
+    priceCurrency: String?,
+    priceChart: @Composable (ticker: String, currency: String) -> Unit,
+) {
+    var kind by rememberSaveable { mutableStateOf(PeriodKind.ANNUAL) }
+    var figure by rememberSaveable { mutableStateOf(FigureId.REVENUE) }
+
+    FlowRow {
+        ToggleChip("Year", kind == PeriodKind.ANNUAL) { kind = PeriodKind.ANNUAL }
+        ToggleChip("Quarter", kind == PeriodKind.QUARTERLY) { kind = PeriodKind.QUARTERLY }
+    }
+    FlowRow {
+        DETAIL_FIGURES.forEach { ToggleChip(it.name, figure == it.id) { figure = it.id } }
+    }
+
+    // A period without a currency holds only a share count.
+    val periods = (if (kind == PeriodKind.ANNUAL) figures.annual else figures.quarterly).filter { it.currency != null }
+    val picked = DETAIL_FIGURES.first { it.id == figure }
+    val shownCurrency = if (czk) "CZK" else periods.firstOrNull()?.currency
+
+    // One axis holds one currency. P/E has none, and CZK is one already.
+    fun otherCurrency(p: PeriodRow) = figure != FigureId.PE && !czk && p.currency != shownCurrency
+
+    if (periods.isEmpty()) {
+        Note(if (kind == PeriodKind.ANNUAL) "No yearly figures." else "No quarterly figures.")
+    } else {
+        // EPS is per share and the price is one share's, whatever the view says.
+        val heading = listOfNotNull(
+            picked.name,
+            VIEW_NAMES.getValue(view).takeUnless { figure in setOf(FigureId.EPS, FigureId.PE, FigureId.PRICE) },
+            shownCurrency.takeUnless { figure == FigureId.PE },
+        ).joinToString(", ")
+        Heading(heading)
+
+        val slots = periodSlots(
+            periods.map {
+                if (otherCurrency(it)) it.copy(cells = it.cells + (figure to Cell(null, Gap.NO_DATA))) else it
+            },
+            figure, kind,
+        )
+        if (slots.any { it.value != null }) {
+            BarChart(
+                values = slots.map { it.value },
+                labels = slots.map { if (it.label.isEmpty()) "" else monthText("${it.label}-01") },
+                color = picked.group.color,
+                valueFormatter = { figureText(figure, it) },
+            )
+        } else {
+            val waiting = periods.any {
+                !otherCurrency(it) && isPending(it.cells.getValue(figure), ratesPending, pricesPending)
+            }
+            Note(if (waiting) "…" else "Nothing to draw for this figure. The table below says why.")
+        }
+        if (periods.any { otherCurrency(it) && it.cells.getValue(figure).value != null }) {
+            Footnote("Periods in another currency are only in the table. Choose CZK to compare them.")
+        }
+    }
+
+    // Only once the trading currency is known, so the chart is not fetched twice.
+    if (pricesPending) {
+        ChartPlaceholder("Loading chart…")
+    } else {
+        // Not the row's currency alone: without a quote that is the currency the lot was bought in.
+        val tradingCurrency = priceCurrency ?: row.nativeCurrency
+        Heading("Share price, $tradingCurrency")
+        priceChart(row.ticker, tradingCurrency)
+    }
+
+    if (periods.isNotEmpty()) {
+        FigureTable(periods, figures.lender, czk, ratesPending, pricesPending)
+        Footnote("EBITDA, EPS, P/E and free cash flow are calculated.")
+        if (view == ReportView.SLICE) Footnote("My slice: the shares you held at the end of each period")
+    }
+}
+
+/**
+ * Figures as rows, periods as columns. Every row scrolls its periods with one shared state, so they
+ * move together while the names stay, and a row is as tall as its tallest cell on both sides.
+ */
+@Composable
+private fun FigureTable(
+    periods: List<PeriodRow>,
+    lender: Boolean,
+    czk: Boolean,
+    ratesPending: Boolean,
+    pricesPending: Boolean,
+) {
+    val scroll = rememberScrollState()
+    // The columns grow with the text, but a whole period still fits beside the names at 320 dp.
+    val scale = LocalDensity.current.fontScale
+    val nameWidth = minOf(104.dp * scale, 128.dp)
+    val periodWidth = 96.dp * scale.coerceAtMost(1.5f)
+
+    Column {
+        TableRow(scroll, nameWidth, ReportGroup.RESULTS, name = null) {
+            periods.forEach { period ->
+                TableCell(periodWidth, ReportGroup.RESULTS) {
+                    Text(
+                        "${monthText(period.end)} · ${if (czk) "CZK" else period.currency}",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
+            }
+        }
+        DETAIL_FIGURES.forEachIndexed { i, figure ->
+            if (DETAIL_FIGURES.getOrNull(i - 1)?.group != figure.group) {
+                Spacer(Modifier.fillMaxWidth().height(3.dp).background(figure.group.color))
+            }
+            // The explanation is written under the row, over its visible width.
+            ReportNotes(figure.group) {
+                TableRow(
+                    scroll, nameWidth, figure.group,
+                    name = {
+                        Text(figure.name, style = MaterialTheme.typography.labelMedium)
+                        if (figure.id == FigureId.OPERATING_CASH_FLOW && lender) ReportNote("ⓘ", LENDER_NOTE)
+                    },
+                ) {
+                    periods.forEach { period ->
+                        TableCell(periodWidth, figure.group) {
+                            ReportCellText(
+                                period.cells.getValue(figure.id), figure.id,
+                                currency = period.currency,
+                                ratesPending = ratesPending,
+                                pricePending = pricesPending,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TableRow(
+    scroll: ScrollState,
+    nameWidth: Dp,
+    group: ReportGroup,
+    name: (@Composable () -> Unit)?,
+    cells: @Composable () -> Unit,
+) {
+    Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min)) {
+        TableCell(nameWidth, group) { name?.invoke() }
+        Row(Modifier.weight(1f).fillMaxHeight().horizontalScroll(scroll)) { cells() }
+    }
+}
+
+@Composable
+private fun TableCell(width: Dp, group: ReportGroup, content: @Composable () -> Unit) {
+    Column(
+        Modifier
+            .width(width)
+            .fillMaxHeight()
+            .background(group.color.copy(alpha = CELL_TINT))
+            .border(1.dp, group.color.copy(alpha = 0.6f))
+            .padding(horizontal = Spacing.xs, vertical = Spacing.xs),
+    ) { content() }
+}
+
+@Composable
+private fun Heading(text: String) {
+    Text(text, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+}
+
+/** Headlines of the company's own news page, and the field for its address. */
+@Composable
+private fun NewsPart(
+    news: CompanyNews?,
+    address: String,
+    serverAnswers: Boolean,
+    onSave: suspend (String) -> String?,
+) {
+    val uris = LocalUriHandler.current
+    // Filled once, so an answer that arrives later does not overwrite what is being typed.
+    var typed by rememberSaveable { mutableStateOf(address) }
+    var reason by remember { mutableStateOf<String?>(null) }
+    var saving by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    val canSave = !saving && serverAnswers
+
+    fun save() {
+        if (!canSave) return
+        saving = true
+        reason = null
+        scope.launch {
+            reason = onSave(typed.trim())
+            saving = false
+        }
+    }
+
+    Heading("News")
+    when {
+        address.isEmpty() -> Note("No news page set for this company.")
+        news == null -> Note("The news page has not been checked yet.")
+        else -> {
+            news.error?.let {
+                Note(
+                    when (it.code) {
+                        "no-items" -> "No headlines were found on the news page."
+                        "refused" -> "The news page refused the request."
+                        "bad-address" -> "The news page leads to an address that is not on the public internet."
+                        else -> "The news page could not be reached."
+                    },
+                )
+                TextButton(onClick = { uris.openWeb(address) }) { Text("Open the news page") }
+            }
+            news.items.forEach { item ->
+                Box(
+                    Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable { uris.openWeb(item.url) },
+                    contentAlignment = Alignment.CenterStart,
+                ) {
+                    Column {
+                        Text(
+                            item.title,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.primary,
+                            textDecoration = TextDecoration.Underline,
+                        )
+                        Footnote(headlineDate(item.date))
+                    }
+                }
+            }
+        }
+    }
+    OutlinedTextField(
+        value = typed,
+        onValueChange = { typed = it },
+        label = { Text("News page address") },
+        singleLine = true,
+        keyboardOptions = KeyboardOptions(
+            keyboardType = KeyboardType.Uri,
+            capitalization = KeyboardCapitalization.None,
+            autoCorrectEnabled = false,
+            imeAction = ImeAction.Done,
+        ),
+        keyboardActions = KeyboardActions(onDone = { save() }),
+        modifier = Modifier.fillMaxWidth(),
+    )
+    reason?.let { Warning(it) }
+    if (!serverAnswers) Footnote("The address can be saved once the server answers.")
+    Button(onClick = ::save, enabled = canSave) { Text("Save") }
+}
