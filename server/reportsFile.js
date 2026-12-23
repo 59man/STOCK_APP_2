@@ -1,8 +1,8 @@
 // Collected company figures and news. The kept history is the protection if the source stops, so
 // nothing here deletes a period or lets an empty answer erase a stored value.
 import { copyFileSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
+import { byNewest, MAX_NEWS } from './newsParser.js'
 
-const MAX_NEWS = 100
 const NO_PERIOD = {
   currency: null, revenue: null, ebit: null, depreciation: null, earnings: null, shares: null,
   operatingCashFlow: null, investmentSpending: null, netCashFlow: null,
@@ -71,12 +71,9 @@ export function mergeCompany(reports, ticker, { annual, quarterly, error }, at) 
   stamp(company, error, at)
 }
 
-// What is kept of a company's news, and so all that the collector needs to send.
-export const newestNews = (items) => [...items].sort((a, b) => b.date.localeCompare(a.date)).slice(0, MAX_NEWS)
-
 export function mergeNews(reports, ticker, { items = [], error }, at) {
   const news = (reports.news[ticker] ??= { checkedAt: null, error: null, items: [] })
   const byUrl = new Map([...news.items, ...items].map((item) => [item.url, item]))
-  news.items = newestNews(byUrl.values())
+  news.items = [...byUrl.values()].sort(byNewest).slice(0, MAX_NEWS)
   stamp(news, error, at)
 }

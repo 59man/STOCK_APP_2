@@ -87,6 +87,34 @@ describe('parseTimeseries', () => {
 })
 
 describe('parseNews', () => {
+  const day = (n) => new Date(Date.UTC(2025, 0, 1 + n)).toISOString().slice(0, 10)
+  // 37 and 150 share no factor, so this is every number below 150 once, in mixed order.
+  const mixed = Array.from({ length: 150 }, (_, i) => (i * 37) % 150)
+  const anchor = (href, date) => `<p><a href="${href}">${HEADLINE}</a> ${date}</p>`
+  const newest = Array.from({ length: 100 }, (_, i) => `https://aaa.example/${149 - i}`)
+
+  it('returns the newest 100 of a page, newest first', () => {
+    const items = page(mixed.map((n) => anchor(`/${n}`, day(n))).join(''))
+    expect(items.map((i) => i.url)).toEqual(newest)
+  })
+
+  it('returns the newest 100 of a feed, newest first', () => {
+    const feed = mixed.map((n) => `<item><title>T</title><link>/${n}</link><pubDate>${day(n)}</pubDate></item>`)
+    const { items } = parseNews(`<rss><channel>${feed.join('')}</channel></rss>`, BASE, TODAY)
+    expect(items.map((i) => i.url)).toEqual(newest)
+  })
+
+  it('gives no place to a newer link whose address is unusable', () => {
+    const bad = Array.from({ length: 5 }, (_, n) => anchor(`mailto:${n}@aaa.example`, day(200 + n)))
+    const items = page([...bad, ...mixed.map((n) => anchor(`/${n}`, day(n)))].join(''))
+    expect(items.map((i) => i.url)).toEqual(newest)
+  })
+
+  it('keeps the first date of an address listed twice', () => {
+    const items = page(anchor('/a', day(1)) + anchor('/a', day(2)))
+    expect(items.map((i) => i.date)).toEqual([day(1)])
+  })
+
   it('drops an address over 2000 characters, keeps a short one on the same page', () => {
     const body = `<p><a href="?1">${HEADLINE}</a> 2025-11-01</p>` +
       `<p><a href="https://bbb.example/short">${HEADLINE}</a> 2025-11-02</p>`
@@ -98,8 +126,8 @@ describe('parseNews', () => {
     expect(parseNews(fixture('feed.xml'), BASE, TODAY)).toEqual({
       feedUrl: null,
       items: [
-        { url: 'https://aaa.example/news/grow', title: 'A & B grow', date: '2025-11-03' },
         { url: 'https://aaa.example/news/orders?a=1&b=2', title: 'Orders <up> 5% \u2013 again', date: '2025-11-04' },
+        { url: 'https://aaa.example/news/grow', title: 'A & B grow', date: '2025-11-03' },
       ],
     })
     expect(parseNews(fixture('atom.xml'), 'https://bbb.example/atom', TODAY).items).toEqual([
@@ -142,8 +170,8 @@ describe('parseNews', () => {
   it('cards that hold the date in the link text', () => {
     expect(page(`<a href="/a"><div><span>3. 11. 2025</span><h3>${HEADLINE}</h3></div></a>
       <a href="/b"><h3>${HEADLINE} two</h3> | <span>Nov 4, 2025</span></a>`)).toEqual([
-      { url: 'https://aaa.example/a', title: HEADLINE, date: '2025-11-03' },
       { url: 'https://aaa.example/b', title: `${HEADLINE} two`, date: '2025-11-04' },
+      { url: 'https://aaa.example/a', title: HEADLINE, date: '2025-11-03' },
     ])
   })
 

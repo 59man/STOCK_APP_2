@@ -8,6 +8,10 @@ const ANY_TAG = new RegExp(TAG.source, 'g')
 const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec']
 const MONTH = '(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?' +
   '|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)(?![a-z])'
+// What is kept of a company's news: this many, in this order. Equal dates stay as they came.
+export const MAX_NEWS = 100
+export const byNewest = (a, b) => b.date.localeCompare(a.date)
+
 const DAY = '(\\d{1,2})(?:st|nd|rd|th)?'
 const monthNumber = (name) => MONTHS.indexOf(name.slice(0, 3).toLowerCase()) + 1
 
@@ -87,7 +91,7 @@ function element(block, name) {
 const plain = (xml) =>
   collapse(decode(xml.replaceAll('<![CDATA[', '').replaceAll(']]>', '').replace(ANY_TAG, ' ')))
 
-function feedItems(text, baseUrl) {
+function feedItems(text) {
   const items = []
   const opening = /<(item|entry)(?=[\s/>])/g
   for (let match; (match = opening.exec(text));) {
@@ -103,7 +107,7 @@ function feedItems(text, baseUrl) {
     const escaped = /<title\s[^<>]*type=["']x?html["']/.test(block)
     const written = ['pubDate', 'published', 'dc:date', 'updated'].map((n) => element(block, n)).find(Boolean)
     items.push({
-      url: webAddress(href, baseUrl),
+      href,
       title: escaped ? plain(title) : title,
       date: findDates(written ?? '')[0]?.date,
     })
@@ -258,7 +262,7 @@ function pageItems(html, baseUrl) {
     const title = found && place === 'text'
       ? collapse(text.slice(0, found.index) + text.slice(found.end)).replace(EDGE, '')
       : text
-    return { url: webAddress(href, baseUrl), title, date: found?.date }
+    return { href, title, date: found?.date }
   })
   return { items, feedUrl }
 }
@@ -267,14 +271,22 @@ export function parseNews(text, baseUrl, today) {
   const head = text.slice(0, 2000)
   const isFeed = /<(?:rss|feed|rdf:RDF)[\s>]/.test(head) && !/<html[\s>]/i.test(head)
   const { items, feedUrl } = isFeed
-    ? { items: feedItems(text, baseUrl), feedUrl: null }
+    ? { items: feedItems(text), feedUrl: null }
     : pageItems(text, baseUrl)
 
   const tomorrow = new Date(Date.parse(today) + 86_400_000).toISOString().slice(0, 10)
+  const byHref = new Map()
+  for (const item of items) {
+    const { href, title, date } = item
+    if (href && title && date && date <= tomorrow && !byHref.has(href)) byHref.set(href, item)
+  }
+  // Addresses only for the headlines that are kept: each can be far longer than its link, so one
+  // for every link would fill the collector's memory.
   const byUrl = new Map()
-  for (const { url, title, date } of items) {
-    if (!url || !title || !date || date > tomorrow || byUrl.has(url)) continue
-    byUrl.set(url, { url, title: title.slice(0, 200), date })
+  for (const { href, title, date } of [...byHref.values()].sort(byNewest)) {
+    const url = webAddress(href, baseUrl)
+    if (url && !byUrl.has(url)) byUrl.set(url, { url, title: title.slice(0, 200), date })
+    if (byUrl.size === MAX_NEWS) break
   }
   return { items: [...byUrl.values()], feedUrl }
 }
