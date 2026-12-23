@@ -65,6 +65,9 @@ dependencies {
     implementation(libs.coil.network.okhttp)
 
     testImplementation(libs.junit)
+    // For a fake ReportsApi in the view model test.
+    testImplementation(libs.retrofit.core)
+    testImplementation(libs.okhttp.core)
     testImplementation(libs.robolectric)
     testImplementation(libs.androidx.test.ext.junit)
     testImplementation(libs.androidx.compose.ui.test.junit4)

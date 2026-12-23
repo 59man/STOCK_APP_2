@@ -2,6 +2,7 @@ package com.stocktracker.core.data.di
 
 import android.content.Context
 import androidx.room.Room
+import com.stocktracker.core.data.CompanyReportsRepository
 import com.stocktracker.core.data.SettingsRepository
 import com.stocktracker.core.database.DivTaxOverrideDao
 import com.stocktracker.core.database.ManualPriceDao
@@ -22,13 +23,16 @@ import com.stocktracker.core.network.DividendClient
 import com.stocktracker.core.network.DividendSource
 import com.stocktracker.core.network.PersistApi
 import com.stocktracker.core.network.PersistApiConfig
+import com.stocktracker.core.network.ReportsApi
 import com.stocktracker.core.network.createDeviceApi
 import com.stocktracker.core.network.createPersistApi
+import com.stocktracker.core.network.createReportsApi
 import dagger.Module
 import dagger.Provides
 import dagger.hilt.InstallIn
 import dagger.hilt.android.qualifiers.ApplicationContext
 import dagger.hilt.components.SingletonComponent
+import java.io.File
 import kotlinx.coroutines.flow.first
 import javax.inject.Singleton
 
@@ -68,21 +72,31 @@ object DataModule {
 
     @Provides
     @Singleton
-    fun providePersistApi(settings: SettingsRepository): PersistApi {
-        val config = object : PersistApiConfig {
-            override suspend fun serverUrl(): String = settings.settings.first().serverUrl
-            override suspend fun apiKey(): String = settings.settings.first().apiKey
-        }
-        return createPersistApi(config)
-    }
+    fun providePersistApi(settings: SettingsRepository): PersistApi = createPersistApi(persistConfig(settings))
 
     @Provides
     @Singleton
-    fun provideDeviceApi(settings: SettingsRepository): DeviceApi {
-        val config = object : PersistApiConfig {
-            override suspend fun serverUrl(): String = settings.settings.first().serverUrl
-            override suspend fun apiKey(): String = settings.settings.first().apiKey
-        }
-        return createDeviceApi(config)
+    fun provideDeviceApi(settings: SettingsRepository): DeviceApi = createDeviceApi(persistConfig(settings))
+
+    @Provides
+    @Singleton
+    fun provideReportsApi(settings: SettingsRepository): ReportsApi = createReportsApi(persistConfig(settings))
+
+    @Provides
+    @Singleton
+    fun provideCompanyReportsRepository(
+        @ApplicationContext context: Context,
+        api: ReportsApi,
+        settings: SettingsRepository,
+    ): CompanyReportsRepository = CompanyReportsRepository(
+        api = api,
+        file = File(context.filesDir, "company-reports.json"),
+        serverUrl = { settings.settings.first().serverUrl },
+        now = System::currentTimeMillis,
+    )
+
+    private fun persistConfig(settings: SettingsRepository) = object : PersistApiConfig {
+        override suspend fun serverUrl(): String = settings.settings.first().serverUrl
+        override suspend fun apiKey(): String = settings.settings.first().apiKey
     }
 }

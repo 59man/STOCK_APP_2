@@ -1,6 +1,8 @@
 package com.stocktracker.feature.portfolio
 
+import com.stocktracker.core.model.CompanyReport
 import com.stocktracker.core.model.DividendEvent
+import com.stocktracker.core.model.PeriodFigures
 import com.stocktracker.core.model.Position
 import com.stocktracker.core.model.PortfolioRow
 import com.stocktracker.core.model.PositionType
@@ -58,3 +60,21 @@ fun fakeDividendEvent(
     amount: Double = 0.5,
     currency: String = "USD",
 ) = DividendEvent(date = date, amount = amount, currency = currency)
+
+/** Invented round figures: one year, in [currency]. */
+fun fakeReport(
+    currency: String = "USD",
+    revenue: Double = 4_000_000_000.0,
+    ebit: Double? = 800_000_000.0,
+    earnings: Double = 500_000_000.0,
+    end: String = "2025-12-31",
+) = CompanyReport(
+    checkedAt = "2026-12-22T06:00:00.000Z",
+    annual = mapOf(
+        end to PeriodFigures(
+            currency = currency, revenue = revenue, ebit = ebit, depreciation = 200_000_000.0, earnings = earnings,
+            shares = 100_000_000.0, operatingCashFlow = 900_000_000.0, investmentSpending = -300_000_000.0,
+            netCashFlow = 100_000_000.0,
+        ),
+    ),
+)

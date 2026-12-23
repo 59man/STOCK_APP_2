@@ -5,6 +5,7 @@ import com.stocktracker.core.model.Portfolio
 import com.stocktracker.core.calc.sortedForDisplay
 import com.stocktracker.core.model.PortfolioRow
 import com.stocktracker.core.model.Position
+import com.stocktracker.core.model.Quote
 import com.stocktracker.core.model.SortOrder
 
 data class PortfolioListUiState(
@@ -24,6 +25,8 @@ data class PortfolioListUiState(
     val divTaxOverrides: Map<String, Double> = emptyMap(),
     val portfolioIrr: Double? = null,
     val sortOrder: SortOrder = SortOrder(),
+    /** Live quotes by upper-case ticker. A row's own price can be a sale, buy or manual price. */
+    val quotes: Map<String, Quote> = emptyMap(),
 ) {
     /**
      * Sorted after the closed filter, so "Show closed" and the sort compose rather than fight:

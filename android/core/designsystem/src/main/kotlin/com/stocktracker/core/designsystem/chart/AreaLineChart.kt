@@ -15,9 +15,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
@@ -200,24 +198,8 @@ fun AreaLineChart(
                 add(valueFormatter(values[i]))
                 if (overlayValue != null && overlayLabel != null) add("$overlayLabel: ${valueFormatter(overlayValue)}")
             }.map { textMeasurer.measure(it, style = tooltipStyle) }
-            val padding = 6.dp.toPx()
-            val boxWidth = lines.maxOf { it.size.width } + padding * 2
-            val boxHeight = lines.sumOf { it.size.height } + padding * 2
-            // Beside the crosshair rather than on it, flipping sides near the right edge.
-            val gap = 8.dp.toPx()
-            val boxX = (if (x + gap + boxWidth <= size.width) x + gap else x - gap - boxWidth)
-                .coerceIn(0f, (size.width - boxWidth).coerceAtLeast(0f))
-            drawRoundRect(
-                tooltipBackground,
-                topLeft = Offset(boxX, topMargin),
-                size = Size(boxWidth, boxHeight),
-                cornerRadius = CornerRadius(6.dp.toPx()),
-            )
-            var lineY = topMargin + padding
-            lines.forEach { line ->
-                drawText(line, topLeft = Offset(boxX + padding, lineY))
-                lineY += line.size.height
-            }
+            // Beside the crosshair rather than on it.
+            drawTooltip(lines, x, gap = 8.dp.toPx(), top = topMargin, background = tooltipBackground)
         }
     }
 }

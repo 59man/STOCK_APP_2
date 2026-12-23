@@ -125,20 +125,23 @@ object HistoryClient {
      * CUR→CZK daily close history, full history — silently empty on failure so callers
      * fall back to spot conversion.
      *
-     * Cached for the process lifetime, mirroring PortfolioPnLChart.tsx's module-level
-     * `fxHistCache`. The series is range-independent by construction, but
-     * PortfolioChartViewModel re-runs its fetch on every chart range change, and a daily
-     * epoch-to-now FX history is ~600 KB per currency — without this, tapping
-     * 1M → 3M → 6M → All would re-download several MB of identical data. Only successful
-     * fetches are cached, so a transient failure still retries.
+     * Fetched once per currency per day: a daily epoch-to-now history is ~600 KB, and
+     * PortfolioChartViewModel asks again on every chart range change. An app that stays open for
+     * days must still get the newer rates, so one from an earlier day is fetched again. If that
+     * fails, the old one is returned and the next call tries again.
      */
-    private val fxHistoryCache = ConcurrentHashMap<String, PriceHistory>()
+    private val fxHistoryCache = ConcurrentHashMap<String, Pair<LocalDate, PriceHistory>>()
 
-    suspend fun fetchFxHistory(currency: String): PriceHistory {
-        fxHistoryCache[currency]?.let { return it }
-        val points = runCatching { parse(fetchRaw("${currency}CZK=X", yahooFxHistoryQuery())) }
-            .getOrDefault(emptyList())
-        if (points.isNotEmpty()) fxHistoryCache[currency] = points
+    suspend fun fetchFxHistory(
+        currency: String,
+        today: LocalDate = LocalDate.now(),
+        load: suspend (String) -> PriceHistory = { parse(fetchRaw("${it}CZK=X", yahooFxHistoryQuery())) },
+    ): PriceHistory {
+        val kept = fxHistoryCache[currency]
+        if (kept?.first == today) return kept.second
+        val points = runCatching { load(currency) }.getOrDefault(emptyList())
+        if (points.isEmpty()) return kept?.second.orEmpty()
+        fxHistoryCache[currency] = today to points
         return points
     }
 }

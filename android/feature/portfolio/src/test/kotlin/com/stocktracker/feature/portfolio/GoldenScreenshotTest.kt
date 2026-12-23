@@ -152,4 +152,20 @@ class GoldenScreenshotTest {
         }
         composeTestRule.onRoot().captureRoboImage("src/test/screenshots/instrument_info.png")
     }
+
+    @Test
+    fun companyReportCard() {
+        composeTestRule.setContent {
+            WithoutImageRequests {
+                CompanyReportCard(
+                    row = fakeRow(ticker = "AAA.XX", name = "Aaa Holding"),
+                    figures = hostileFigures(),
+                    czk = false,
+                    onOpen = {},
+                )
+            }
+        }
+        composeTestRule.onRoot().captureRoboImage("src/test/screenshots/company_report_card.png")
+    }
+
 }

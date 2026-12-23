@@ -47,12 +47,13 @@ The Android app is native Kotlin + Jetpack Compose.
 </tr>
 </table>
 
-- **Offline-first.** Everything is calculated on the phone. Quotes and history come straight from Yahoo, and your server is used only for sync.
+- **Offline-first.** Everything is calculated on the phone. Quotes and history come straight from Yahoo, and your server is used only for sync and company reports.
 - **Full add/edit/sell/delete.** It's not a read-only mirror of the web app.
 - **Statement import on the phone.** Handles all five broker formats.
 - **Conflict-safe sync.** Edits made offline on both devices are merged. If the same record changed in both places, the app asks you which version to keep.
 - **Instrument detail.** Market hours drawn in your own time zone, an essentials grid (exchange, ISIN, 52-week range, distribution type, fees), period returns, and the fund or company description.
 - **Same insights as the web.** Type filter, benchmark line, Czech tax card and dividend forecast. A shared test fixture runs one portfolio through both apps' calculations and fails if any figure differs by more than 0.01.
+- **Company reports.** A Reports tab with the same figures and headlines, read from your server and kept for offline use.
 - **Price alerts.** A notification when a price crosses a level you set, checked every 15 minutes, once per crossing.
 - **Home-screen widget.** Portfolio value and today's change, as the app last computed them.
 
