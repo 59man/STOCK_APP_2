@@ -144,13 +144,15 @@ class CompanyReportsViewModel internal constructor(
         loadRates()
     }
 
-    /** Every currency of a period, quote or price that has no rates yet. Each is asked on its own. */
+    /** Every currency of a period, price or company's quote without rates yet. Each is asked on its own. */
     private fun loadRates() {
         val current = state.value
-        val periods = current.kept?.answer?.companies?.values.orEmpty()
-            .flatMap { it.annual.values + it.quarterly.values }
+        val companies = current.kept?.answer?.companies.orEmpty()
+        val periods = companies.values.flatMap { it.annual.values + it.quarterly.values }
+        // Quotes of other holdings, ETFs for example, need no rate here and must not report one missing.
+        val companyQuotes = quotes.value.filterKeys { it.trim().uppercase() in companies }.values
         val currencies = periods.map { it.currency } +
-            quotes.value.values.map { it.currency } +
+            companyQuotes.map { it.currency } +
             current.prices.values.map { it.currency }
         for (currency in currencies.filterNotNull().distinct()) {
             if (currency.isEmpty() || currency == "CZK") continue

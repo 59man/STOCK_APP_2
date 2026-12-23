@@ -40,6 +40,7 @@ import com.stocktracker.core.model.SortField
 import com.stocktracker.core.model.SortOrder
 import com.stocktracker.core.model.ManualPriceEntry
 import com.stocktracker.core.model.Position
+import com.stocktracker.core.model.PositionType
 import com.stocktracker.core.model.Quote
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -76,6 +77,13 @@ private fun openTickersOf(positions: List<Position>): List<String> =
         .filterValues { lots -> lots.any(::isOpenLot) }
         .keys
         .toList()
+
+/**
+ * The open holdings, and sold stocks as well: Reports shows their P/E from the live price, as the web
+ * does. Everything else about today stays on [openTickersOf].
+ */
+internal fun quoteTickersOf(positions: List<Position>): List<String> =
+    (openTickersOf(positions) + positions.filter { it.type == PositionType.STOCK }.map { it.ticker }).distinct()
 
 @OptIn(ExperimentalCoroutinesApi::class, FlowPreview::class)
 /**
@@ -159,17 +167,16 @@ class PortfolioListViewModel @Inject constructor(
     }
 
     init {
-        // Fetch live quotes for every ticker with at least one open lot whenever the position set
-        // changes, or a resume refresh asks for fresh prices (QuoteRepository's 60 s cache absorbs
+        // Fetch live quotes (see quoteTickersOf) whenever the position set changes, or a resume refresh asks for fresh prices (QuoteRepository's 60 s cache absorbs
         // any overlap).
         viewModelScope.launch {
             combine(portfolioData, refreshTick) { data, _ -> data }.collectLatest { data ->
-                val openTickers = openTickersOf(data.positions)
-                if (openTickers.isNotEmpty()) quoteRepository.fetchTickers(openTickers)
+                val tickers = quoteTickersOf(data.positions)
+                if (tickers.isNotEmpty()) quoteRepository.fetchTickers(tickers)
             }
         }
         // Dividend income counts for closed lots too (received while the lot was still open), so
-        // fetch the full ticker set rather than just open ones — unlike the live-quote fetch above.
+        // fetch the full ticker set rather than just open ones.
         viewModelScope.launch {
             // refreshTick: a failed fetch is not cached, so a resume retries it rather than leaving
             // return and IRR reading low until the app restarts.

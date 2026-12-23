@@ -9,11 +9,13 @@ import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
 import com.stocktracker.core.calc.Cell
@@ -28,6 +30,7 @@ import com.stocktracker.core.data.ReportsStatus
 import com.stocktracker.core.designsystem.StockTrackerTheme
 import com.stocktracker.core.model.CompanyReport
 import com.stocktracker.core.model.PositionType
+import com.stocktracker.core.model.Quote
 import com.stocktracker.core.model.ReportError
 import com.stocktracker.core.model.ReportsAnswer
 import org.junit.Assert.assertEquals
@@ -226,6 +229,32 @@ class CompanyReportsScreenTest {
         portfolio = portfolio("AAA.XX")
         assertTrue(composeTestRule.onAllNodes(hasText("no rate")).fetchSemanticsNodes().isNotEmpty())
         assertShown("no price")
+    }
+
+    @Test
+    fun `P over E comes from the live quote`() {
+        val quote = Quote("AAA.XX", 60.0, 0.0, 0.0, "USD", "Aaa", "2026-12-23")
+        portfolio = portfolio.copy(quotes = mapOf("AAA.XX" to quote))
+        show()
+        assertShown("12.0")
+        assertGone("no price")
+    }
+
+    @Test
+    fun `an explanation takes the width of the card and closes on a second tap`() {
+        showCard()
+        val words = "For banks and lenders, cash flow mostly shows deposits and loans moving."
+        val label = composeTestRule.onNodeWithText("Operating", useUnmergedTree = true).getUnclippedBoundsInRoot()
+
+        composeTestRule.onNodeWithText("ⓘ").performClick()
+        val note = composeTestRule.onNodeWithText(words, useUnmergedTree = true).getUnclippedBoundsInRoot()
+        val card = composeTestRule.onRoot().getUnclippedBoundsInRoot()
+        assertTrue("under its cell", note.top > label.bottom)
+        assertTrue("across the group, not one column", note.right - note.left > (card.right - card.left) * 0.8f)
+
+        composeTestRule.onNodeWithText("ⓘ").performClick()
+        composeTestRule.onNodeWithText(words, useUnmergedTree = true).assertDoesNotExist()
+        assertEquals(emptyList<String>(), opened)
     }
 
     @Test

@@ -69,7 +69,7 @@ class CompanyReportsViewModelTest {
         CompanyReportsViewModel(
             CompanyReportsRepository(api, file, { serverUrl }, { time }),
             quotes,
-            { currency -> ratesAsked += currency; rate },
+            { currency -> ratesAsked += currency; if (currency == "CHF") emptyList() else rate },
             { ticker, _ -> pricesAsked += ticker; TickerHistoryResult(listOf("2025-12-31" to 10.0), "EUR") },
         )
     }
@@ -221,6 +221,17 @@ class CompanyReportsViewModelTest {
 
         assertEquals(listOf("AAA.XX"), pricesAsked)
         assertEquals("EUR", state.prices.getValue("AAA.XX").currency)
+    }
+
+    @Test
+    fun `a failed rate for another holding's currency is nobody's concern`() {
+        openAndLoad()
+        quotes.value = mapOf("BBB.XX" to Quote("BBB.XX", 1.0, 0.0, 0.0, "CHF", "Invented", "2026-12-23"))
+        waitFor("the company's rate") { "USD" in state.rates }
+        settle()
+
+        assertFalse(state.ratesFailed)
+        assertEquals(listOf("USD"), ratesAsked)
     }
 
     @Test

@@ -4,6 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -30,6 +31,9 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -118,6 +122,8 @@ fun CompanyReportsRoute(
     val reports by viewModel.uiState.collectAsStateWithLifecycle()
     LifecycleStartEffect(viewModel) {
         viewModel.open()
+        // Coming back from the background on this tab must renew the prices behind P/E too.
+        portfolioViewModel.onEnterForeground()
         onStopOrDispose { viewModel.close() }
     }
     CompanyReportsScreen(
@@ -328,12 +334,14 @@ internal fun CompanyReportCard(
     fun Group(group: ReportGroup, vararg cells: Pair<FigureId, String>) {
         GroupHeading(group)
         cells.toList().chunked(columns).forEach { line ->
-            Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min)) {
-                for ((id, label) in line) {
-                    val own = if (id == FigureId.PE) ReportGroup.PRICE else group
-                    Figure(id, label, own, Modifier.weight(1f).fillMaxHeight())
+            ReportNotes(group) {
+                Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min)) {
+                    for ((id, label) in line) {
+                        val own = if (id == FigureId.PE) ReportGroup.PRICE else group
+                        Figure(id, label, own, Modifier.weight(1f).fillMaxHeight())
+                    }
+                    repeat(columns - line.size) { Spacer(Modifier.weight(1f)) }
                 }
-                repeat(columns - line.size) { Spacer(Modifier.weight(1f)) }
             }
         }
     }
@@ -391,18 +399,52 @@ internal fun GroupHeading(group: ReportGroup, modifier: Modifier = Modifier) {
     }
 }
 
-/** A short mark that opens its explanation below it on a tap. */
+/** The one explanation open under a row, and the mark that opened it. */
+private class OpenNote {
+    var shown by mutableStateOf<Pair<Any, String>?>(null)
+}
+
+private val LocalOpenNote = compositionLocalOf<OpenNote> { error("ReportNote needs ReportNotes around its row") }
+
+/**
+ * Wraps one row of figures. An explanation opened by a [ReportNote] in it is written under the row,
+ * over the whole width, so that it does not stretch one narrow column.
+ */
+@Composable
+internal fun ReportNotes(group: ReportGroup, row: @Composable () -> Unit) {
+    val note = remember { OpenNote() }
+    CompositionLocalProvider(LocalOpenNote provides note, content = row)
+    note.shown?.let { (_, text) ->
+        Text(
+            text,
+            style = MaterialTheme.typography.bodySmall,
+            // A tap on the text closes it; without this it would open the company.
+            modifier = Modifier.fillMaxWidth()
+                .background(group.color.copy(alpha = CELL_TINT))
+                .border(1.dp, group.color.copy(alpha = 0.6f))
+                .clickable { note.shown = null }
+                .padding(horizontal = Spacing.xs, vertical = Spacing.xs),
+        )
+    }
+}
+
+/** A short mark that opens its explanation on a tap and closes it on the next. */
 @Composable
 internal fun ReportNote(mark: String, note: String, modifier: Modifier = Modifier) {
-    var open by remember(mark, note) { mutableStateOf(false) }
-    Column(modifier.fillMaxWidth().heightIn(min = 48.dp).clickable { open = !open }) {
+    val open = LocalOpenNote.current
+    val own = remember(mark, note) { Any() }
+    // The explanation goes with its mark, for example when another view gives the cell a value.
+    DisposableEffect(own) { onDispose { if (open.shown?.first === own) open.shown = null } }
+    Box(
+        modifier.fillMaxWidth().heightIn(min = 48.dp)
+            .clickable { open.shown = if (open.shown?.first === own) null else own to note },
+    ) {
         Text(
             mark,
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             textDecoration = TextDecoration.Underline,
         )
-        if (open) Text(note, style = MaterialTheme.typography.bodySmall)
     }
 }
 
