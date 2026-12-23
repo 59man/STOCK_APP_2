@@ -1,4 +1,4 @@
-import { test, expect, Page } from '@playwright/test'
+import { test, expect, Locator, Page } from '@playwright/test'
 
 /**
  * The Reports view over an invented portfolio and made-up figures. Every /api/ request is mocked
@@ -512,7 +512,7 @@ test('price chart stays in the trading currency when CZK is picked', async ({ pa
   await page.getByRole('button', { name: 'CZK', exact: true }).last().click()
   const last = detailRows(page).first().locator('td')
   // 40 EUR at the period's end and a rate of 25.
-  await expect(last.last()).toHaveText('1,000.00')
+  await expect(last.nth(7)).toHaveText('1,000.00')
   const chart = page.locator('.report-detail .chart-container')
   await chart.locator('.recharts-area').hover()
   await expect(chart.locator('.recharts-tooltip-wrapper')).toContainText('€40.00')
@@ -570,4 +570,85 @@ test('a lender\'s note stands beside its cash flow in the detail', async ({ page
   await openCompany(page, 'Beta Invented Bank')
   await page.locator('.report-detail th').getByRole('button').click()
   await expect(page.getByText('For banks and lenders, cash flow mostly shows deposits and loans moving.')).toBeVisible()
+})
+
+const style = (cell: Locator, ...names: string[]) =>
+  cell.evaluate((el, props) => props.map((p) => getComputedStyle(el).getPropertyValue(p)), names)
+const LINE = 'rgb(65, 69, 77)'
+const LOSS = /^oklch\(0\.68 0\.2 24\)$/
+const rightLine = (cell: Locator) => style(cell, 'border-right-width', 'border-right-color')
+
+async function expectLines(cellsOfRow: Locator, groupEnds: number[], count: number) {
+  for (let i = 0; i < count - 1; i++) {
+    expect(await rightLine(cellsOfRow.nth(i)), `line after column ${i}`).toEqual([groupEnds.includes(i) ? '2px' : '1px', LINE])
+  }
+}
+
+test('lines separate the columns and groups of both tables, also while scrolled', async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 780 })
+  await mock(page)
+  await openReports(page)
+  // Company | Year to || five results || P/E || cash flow
+  await expectLines(cells(page, 'Alpha Invented'), [YEAR, EPS, PE], 11)
+  await expectLines(page.locator('.reports-view thead th'), [YEAR, EPS, PE], 11)
+  const sticky = async (table: Locator, width: string) => {
+    await table.evaluate((wrap) => { wrap.scrollLeft = wrap.scrollWidth })
+    expect(await rightLine(table.locator('tbody td').first())).toEqual([width, LINE])
+  }
+  await sticky(page.locator('.reports-view .tax-table-wrap'), '1px')
+
+  await openCompany(page, 'Alpha Invented')
+  // Period || five results || P/E, price || cash flow
+  await expectLines(detailRows(page).first().locator('td'), [0, 5, 7], 11)
+  await expectLines(page.locator('.report-detail thead th'), [0, 5, 7], 11)
+  await sticky(page.locator('.report-detail .tax-table-wrap'), '2px')
+})
+
+test('columns are tinted by group and hover still shows', async ({ page }) => {
+  await mock(page)
+  await openReports(page)
+  const head = page.locator('.reports-view thead th')
+  for (const [column, colour] of [[REVENUE, 'rgb(59, 130, 246)'], [PE, 'rgb(217, 119, 6)'], [OPERATING, 'rgb(14, 165, 160)']] as const) {
+    expect(await style(head.nth(column), 'border-bottom-width', 'border-bottom-color')).toEqual(['2px', colour])
+  }
+  const body = cells(page, 'Alpha Invented').nth(REVENUE)
+  const [tint] = await style(body, 'background-color')
+  expect(tint).toContain('0.06')
+  expect(await style(cells(page, 'Alpha Invented').nth(YEAR), 'background-color')).toEqual(['rgba(0, 0, 0, 0)'])
+  await body.hover()
+  expect((await style(body, 'background-image'))[0]).toContain('linear-gradient')
+})
+
+test('negative amounts and "loss" are red, positive ones are not', async ({ page }) => {
+  await mock(page, {
+    reports: () => answer({ companies: { 'AAA.XX': company({ '2025-12-31': period({ earnings: -2e6 }) }) } }),
+  })
+  await openReports(page)
+  const alpha = cells(page, 'Alpha Invented')
+  await expect(alpha.nth(EARNINGS)).toHaveText('-2.00M')
+  for (const column of [EARNINGS, EPS]) expect((await style(alpha.nth(column).locator('.loss'), 'color'))[0]).toMatch(LOSS)
+  await expect(alpha.nth(PE).getByText('loss', { exact: true })).toHaveClass('loss')
+  await expect(alpha.nth(REVENUE).locator('.loss')).toHaveCount(0)
+  expect((await style(alpha.nth(REVENUE), 'color'))[0]).not.toMatch(LOSS)
+})
+
+test('the bars take the colour of the figure\'s group', async ({ page }) => {
+  await mock(page)
+  await openReports(page)
+  await openCompany(page, 'Alpha Invented')
+  for (const [figure, colour] of [
+    ['revenue', 'rgb(59, 130, 246)'], ['price', 'rgb(217, 119, 6)'], ['freeCashFlow', 'rgb(14, 165, 160)'],
+  ]) {
+    await page.getByLabel('Figure').selectOption(figure)
+    await expect(bars(page).first()).toHaveCSS('fill', colour)
+  }
+})
+
+test('the tax table on Positions keeps its look', async ({ page }) => {
+  await mock(page)
+  await page.goto('/')
+  const table = page.locator('table.tax-table').first()
+  await expect(table).toBeAttached()
+  expect(await style(table, 'border-collapse')).toEqual(['collapse'])
+  expect(await style(table.locator('td').first(), 'border-right-width', 'background-color')).toEqual(['0px', 'rgba(0, 0, 0, 0)'])
 })

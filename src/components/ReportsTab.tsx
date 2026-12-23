@@ -5,7 +5,7 @@ import { buildCompanyFigures, CompanyReport, History, ReportView } from '../util
 import { fetchFxHistory, fxHistCache } from '../utils/chartHistory'
 import { localToday } from '../utils/localDate'
 import { loadReportPrices } from '../utils/reportPrices'
-import { CompanyReportDetail, day, FIGURES, LENDER_NOTE, month, Toggle } from './CompanyReportDetail'
+import { columnClass, CompanyReportDetail, day, FIGURES, LENDER_NOTE, month, Toggle } from './CompanyReportDetail'
 import { ReportCell, ReportNote } from './ReportCell'
 
 interface Props {
@@ -143,8 +143,8 @@ export function ReportsTab({ rows, quotes, convert }: Props) {
             <thead>
               <tr>
                 <th>Company</th>
-                <th>Year to</th>
-                {FIGURES.map((f) => <th key={f.id} title={f.title}>{f.label}</th>)}
+                <th className="group-end">Year to</th>
+                {FIGURES.map((f, i) => <th key={f.id} className={columnClass(FIGURES, i)} title={f.title}>{f.label}</th>)}
               </tr>
             </thead>
             <tbody>
@@ -173,15 +173,15 @@ export function ReportsTab({ rows, quotes, convert }: Props) {
                         )}
                       </div>
                     </td>
-                    <td>
+                    <td className="group-end">
                       {latestYear
                         ? [month(latestYear.end), czk ? 'CZK' : latestYear.currency].filter(Boolean).join(' · ')
                         : <span className="muted">no data</span>}
                     </td>
-                    {FIGURES.map(({ id }) => {
+                    {FIGURES.map(({ id }, i) => {
                       const cell = id === 'pe' ? peNow : latestYear?.cells[id] ?? { value: null, gap: 'no-data' as const, raw: null }
                       return (
-                        <td key={id} title={id === 'pe' && peNow.basis ? PE_BASIS[peNow.basis] : undefined}>
+                        <td key={id} className={columnClass(FIGURES, i)} title={id === 'pe' && peNow.basis ? PE_BASIS[peNow.basis] : undefined}>
                           <ReportCell
                             cell={cell}
                             figure={id}

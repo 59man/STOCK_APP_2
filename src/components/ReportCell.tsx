@@ -36,7 +36,10 @@ interface Props {
 }
 
 export function ReportCell({ cell, figure, currency, ratesPending, pricePending }: Props) {
-  if (cell.value != null) return <>{figure === 'pe' ? cell.value.toFixed(1) : formatAmount(cell.value)}</>
+  if (cell.value != null) {
+    const text = figure === 'pe' ? cell.value.toFixed(1) : formatAmount(cell.value)
+    return cell.value < 0 ? <span className="loss">{text}</span> : <>{text}</>
+  }
   const gap = cell.gap ?? 'no-data'
   if ((gap === 'no-rate' && ratesPending) || (gap === 'no-price' && pricePending)) return <span className="muted">…</span>
   if (gap === 'split') return <ReportNote mark={GAP_TEXT[gap]} note="share count changed, possible split" />
@@ -46,5 +49,5 @@ export function ReportCell({ cell, figure, currency, ratesPending, pricePending 
       : ` (source value, whole company: ${[formatAmount(cell.raw), currency].filter(Boolean).join(' ')})`
     return <ReportNote mark={GAP_TEXT[gap]} note={`source value looks wrong${raw}`} />
   }
-  return <span className="muted">{GAP_TEXT[gap]}</span>
+  return <span className={gap === 'loss' ? 'loss' : 'muted'}>{GAP_TEXT[gap]}</span>
 }

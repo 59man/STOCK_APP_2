@@ -1216,6 +1216,18 @@ input::placeholder { color: var(--faint); }
 @media (max-width: 640px) {
   .report-name { max-width: 100px; }
 }
+/* Column lines and group colours. Separate borders, or the sticky column loses its lines. */
+.reports-view { --report-results: #3b82f6; --report-price: #d97706; --report-cash: #0ea5a0; }
+.reports-view .col-results { --group: var(--report-results); }
+.reports-view .col-price { --group: var(--report-price); }
+.reports-view .col-cash { --group: var(--report-cash); }
+.reports-view .tax-table { border-collapse: separate; border-spacing: 0; }
+.reports-view .tax-table :is(th, td):not(:last-child) { border-right: 1px solid var(--faint); }
+.reports-view .tax-table :is(th, td).group-end { border-right-width: 2px; }
+.reports-view .tax-table th[class*="col-"] { background: color-mix(in srgb, var(--group) 22%, transparent); border-bottom: 2px solid var(--group); color: var(--text-2); }
+.reports-view .tax-table th .report-note { color: inherit; }
+.reports-view .tax-table td[class*="col-"] { background: color-mix(in srgb, var(--group) 6%, transparent); }
+.reports-view .tax-table tbody tr:hover td[class*="col-"] { background: linear-gradient(var(--hover), var(--hover)), color-mix(in srgb, var(--group) 6%, transparent); }
 .report-company { background: none; border: none; padding: 0; font: inherit; color: inherit; text-align: left; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
 /* minmax(0): a wide table scrolls in its box instead of widening the page. */
 .report-detail { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; margin-top: 12px; }

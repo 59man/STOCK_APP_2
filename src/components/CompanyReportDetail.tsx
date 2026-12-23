@@ -6,19 +6,30 @@ import { Cell, CompanyFigures, FigureId, formatAmount, PeriodKind, periodSlots, 
 import { PriceChart } from './PriceChart'
 import { ReportCell, ReportNote } from './ReportCell'
 
+/** Columns of one group share a colour, set in App.css. */
+type Group = 'results' | 'price' | 'cash'
 /** `long` names a figure where the column beside it cannot: in the picker and over the chart. */
-export const FIGURES: { id: FigureId; label: string; long?: string; title?: string }[] = [
-  { id: 'revenue', label: 'Revenue' },
-  { id: 'ebit', label: 'EBIT' },
-  { id: 'ebitda', label: 'EBITDA', title: 'calculated' },
-  { id: 'earnings', label: 'Earnings' },
-  { id: 'eps', label: 'EPS', title: 'calculated' },
-  { id: 'pe', label: 'P/E' },
-  { id: 'operatingCashFlow', label: 'Cash flow: operating', long: 'Operating cash flow' },
-  { id: 'freeCashFlow', label: 'free', long: 'Free cash flow', title: 'calculated' },
-  { id: 'netCashFlow', label: 'net', long: 'Net cash flow' },
+interface Figure { id: FigureId; group: Group; label: string; long?: string; title?: string }
+
+export const FIGURES: Figure[] = [
+  { id: 'revenue', group: 'results', label: 'Revenue' },
+  { id: 'ebit', group: 'results', label: 'EBIT' },
+  { id: 'ebitda', group: 'results', label: 'EBITDA', title: 'calculated' },
+  { id: 'earnings', group: 'results', label: 'Earnings' },
+  { id: 'eps', group: 'results', label: 'EPS', title: 'calculated' },
+  { id: 'pe', group: 'price', label: 'P/E' },
+  { id: 'operatingCashFlow', group: 'cash', label: 'Cash flow: operating', long: 'Operating cash flow' },
+  { id: 'freeCashFlow', group: 'cash', label: 'free', long: 'Free cash flow', title: 'calculated' },
+  { id: 'netCashFlow', group: 'cash', label: 'net', long: 'Net cash flow' },
 ]
-const DETAIL_FIGURES: typeof FIGURES = [...FIGURES, { id: 'price', label: 'Price at period end' }]
+const afterPe = FIGURES.findIndex((f) => f.id === 'pe') + 1
+const DETAIL_FIGURES: Figure[] = [
+  ...FIGURES.slice(0, afterPe), { id: 'price', group: 'price', label: 'Price at period end' }, ...FIGURES.slice(afterPe),
+]
+
+/** `group-end` draws the heavier line, after the last column of a group and after the neutral ones. */
+export const columnClass = (figures: Figure[], i: number) =>
+  `col-${figures[i].group}${figures[i + 1] && figures[i + 1].group !== figures[i].group ? ' group-end' : ''}`
 
 export const LENDER_NOTE = 'For banks and lenders, cash flow mostly shows deposits and loans moving.'
 
@@ -46,7 +57,7 @@ const figureText = (figure: FigureId, value: number) => (figure === 'pe' ? value
 /** 20.00M is 20M on an axis. */
 const tickText = (value: number) => formatAmount(value).replace(/\.00(?!\d)|(?<=\.\d)0(?!\d)/, '')
 
-function FigureChart({ slots, figure }: { slots: ReturnType<typeof periodSlots>; figure: FigureId }) {
+function FigureChart({ slots, figure, group }: { slots: ReturnType<typeof periodSlots>; figure: FigureId; group: Group }) {
   const label = (i: number) => (slots[i]?.label ? month(`${slots[i].label}-01`) : '')
   return (
     <div className="report-chart">
@@ -71,7 +82,7 @@ function FigureChart({ slots, figure }: { slots: ReturnType<typeof periodSlots>;
             }}
           />
           {/* The radius goes to the value end, also below zero. */}
-          <Bar dataKey="value" fill="#3b82f6" maxBarSize={24} radius={[4, 4, 0, 0]} isAnimationActive={false} />
+          <Bar dataKey="value" fill={`var(--report-${group})`} maxBarSize={24} radius={[4, 4, 0, 0]} isAnimationActive={false} />
         </BarChart>
       </ResponsiveContainer>
     </div>
@@ -197,7 +208,7 @@ export function CompanyReportDetail({
         : (
           <>
             <h4>{heading}</h4>
-            <FigureChart slots={slots} figure={figure} />
+            <FigureChart slots={slots} figure={figure} group={picked.group} />
             {periods.some((p) => otherCurrency(p) && p.cells[figure].value != null) && (
               <p className="tax-footnote">Periods in another currency are only in the table. Choose CZK to compare them.</p>
             )}
@@ -212,9 +223,9 @@ export function CompanyReportDetail({
             <table className="tax-table">
               <thead>
                 <tr>
-                  <th>Period</th>
-                  {DETAIL_FIGURES.map((f) => (
-                    <th key={f.id} title={f.title}>
+                  <th className="group-end">Period</th>
+                  {DETAIL_FIGURES.map((f, i) => (
+                    <th key={f.id} className={columnClass(DETAIL_FIGURES, i)} title={f.title}>
                       {f.label}
                       {f.id === 'operatingCashFlow' && figures.lender && <ReportNote mark="ⓘ" note={LENDER_NOTE} />}
                     </th>
@@ -224,9 +235,9 @@ export function CompanyReportDetail({
               <tbody>
                 {periods.map((p) => (
                   <tr key={p.end}>
-                    <td>{month(p.end)} · {czk ? 'CZK' : p.currency}</td>
-                    {DETAIL_FIGURES.map(({ id }) => (
-                      <td key={id}>
+                    <td className="group-end">{month(p.end)} · {czk ? 'CZK' : p.currency}</td>
+                    {DETAIL_FIGURES.map(({ id }, i) => (
+                      <td key={id} className={columnClass(DETAIL_FIGURES, i)}>
                         <ReportCell
                           cell={p.cells[id]}
                           figure={id}
