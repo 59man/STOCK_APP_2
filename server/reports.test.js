@@ -458,7 +458,7 @@ describe('real server', () => {
       stock_tracker_positions_p1: JSON.stringify([lot('AAA.XX')]),
       newsSources: [],
     }))
-    port = 34700 + Math.floor(Math.random() * 500)
+    port = 24700 + Math.floor(Math.random() * 500)
     // cwd is the temp dir so dotenv cannot pull a developer's real .env into the test.
     child = spawn(process.execPath, [SERVER], {
       cwd: dir,
