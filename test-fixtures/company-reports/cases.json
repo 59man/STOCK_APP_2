@@ -2261,6 +2261,961 @@
         "livePriceCurrency": "EUR"
       },
       "expect": {"peNow":{"value":10},"peNow.basis":{"value":"quarters"}}
+    },
+    {
+      "name": "the newest run of four quarters, not the oldest",
+      "input": {
+        "report": {
+          "checkedAt": null,
+          "error": null,
+          "annual": {
+            "2025-12-31": {
+              "currency": "EUR",
+              "revenue": 12000,
+              "ebit": 5000,
+              "depreciation": 500,
+              "earnings": 4000,
+              "shares": 1000,
+              "operatingCashFlow": 4500,
+              "investmentSpending": -1500,
+              "netCashFlow": -200
+            }
+          },
+          "quarterly": {
+            "2024-12-31": {
+              "currency": "EUR",
+              "revenue": 12000,
+              "ebit": 5000,
+              "depreciation": 500,
+              "earnings": 500,
+              "shares": 1000,
+              "operatingCashFlow": 4500,
+              "investmentSpending": -1500,
+              "netCashFlow": -200
+            },
+            "2025-03-31": {
+              "currency": "EUR",
+              "revenue": 12000,
+              "ebit": 5000,
+              "depreciation": 500,
+              "earnings": 1100,
+              "shares": 1000,
+              "operatingCashFlow": 4500,
+              "investmentSpending": -1500,
+              "netCashFlow": -200
+            },
+            "2025-06-30": {
+              "currency": "EUR",
+              "revenue": 12000,
+              "ebit": 5000,
+              "depreciation": 500,
+              "earnings": 1100,
+              "shares": 1000,
+              "operatingCashFlow": 4500,
+              "investmentSpending": -1500,
+              "netCashFlow": -200
+            },
+            "2025-09-30": {
+              "currency": "EUR",
+              "revenue": 12000,
+              "ebit": 5000,
+              "depreciation": 500,
+              "earnings": 1100,
+              "shares": 1000,
+              "operatingCashFlow": 4500,
+              "investmentSpending": -1500,
+              "netCashFlow": -200
+            },
+            "2025-12-31": {
+              "currency": "EUR",
+              "revenue": 12000,
+              "ebit": 5000,
+              "depreciation": 500,
+              "earnings": 1100,
+              "shares": 1000,
+              "operatingCashFlow": 4500,
+              "investmentSpending": -1500,
+              "netCashFlow": -200
+            },
+            "2026-03-31": {
+              "currency": "EUR",
+              "revenue": 12000,
+              "ebit": 5000,
+              "depreciation": 500,
+              "earnings": null,
+              "shares": 1000,
+              "operatingCashFlow": 4500,
+              "investmentSpending": -1500,
+              "netCashFlow": -200
+            }
+          }
+        },
+        "lots": [],
+        "view": "company",
+        "czk": false,
+        "today": "2026-06-30",
+        "rates": {},
+        "prices": [],
+        "priceCurrency": "EUR",
+        "livePrice": 44,
+        "livePriceCurrency": "EUR"
+      },
+      "expect": {"peNow":{"value":10},"peNow.basis":{"value":"quarters"}}
+    },
+    {
+      "name": "a doubtful quarter is not skipped for an older run",
+      "input": {
+        "report": {
+          "checkedAt": null,
+          "error": null,
+          "annual": {
+            "2024-12-31": {
+              "currency": "EUR",
+              "revenue": 12000,
+              "ebit": 5000,
+              "depreciation": 500,
+              "earnings": 4000,
+              "shares": 1000,
+              "operatingCashFlow": 4500,
+              "investmentSpending": -1500,
+              "netCashFlow": -200
+            }
+          },
+          "quarterly": {
+            "2024-12-31": {
+              "currency": "EUR",
+              "revenue": 12000,
+              "ebit": 5000,
+              "depreciation": 500,
+              "earnings": 1100,
+              "shares": 1000,
+              "operatingCashFlow": 4500,
+              "investmentSpending": -1500,
+              "netCashFlow": -200
+            },
+            "2025-03-31": {
+              "currency": "EUR",
+              "revenue": 12000,
+              "ebit": 5000,
+              "depreciation": 500,
+              "earnings": 1100,
+              "shares": 1000,
+              "operatingCashFlow": 4500,
+              "investmentSpending": -1500,
+              "netCashFlow": -200
+            },
+            "2025-06-30": {
+              "currency": "EUR",
+              "revenue": 12000,
+              "ebit": 5000,
+              "depreciation": 500,
+              "earnings": 1100,
+              "shares": 1000,
+              "operatingCashFlow": 4500,
+              "investmentSpending": -1500,
+              "netCashFlow": -200
+            },
+            "2025-09-30": {
+              "currency": "EUR",
+              "revenue": 12000,
+              "ebit": 5000,
+              "depreciation": 500,
+              "earnings": 1100,
+              "shares": 1000,
+              "operatingCashFlow": 4500,
+              "investmentSpending": -1500,
+              "netCashFlow": -200
+            },
+            "2025-12-31": {
+              "currency": "EUR",
+              "revenue": 140000,
+              "ebit": 5000,
+              "depreciation": 500,
+              "earnings": 1100,
+              "shares": 1000,
+              "operatingCashFlow": 4500,
+              "investmentSpending": -1500,
+              "netCashFlow": -200
+            },
+            "2026-03-31": {
+              "currency": "EUR",
+              "revenue": 12000,
+              "ebit": 5000,
+              "depreciation": 500,
+              "earnings": null,
+              "shares": 1000,
+              "operatingCashFlow": 4500,
+              "investmentSpending": -1500,
+              "netCashFlow": -200
+            }
+          }
+        },
+        "lots": [],
+        "view": "company",
+        "czk": false,
+        "today": "2026-06-30",
+        "rates": {},
+        "prices": [],
+        "priceCurrency": "EUR",
+        "livePrice": 44,
+        "livePriceCurrency": "EUR"
+      },
+      "expect": {"peNow":{"value":11},"peNow.basis":{"value":"year"}}
+    },
+    {
+      "name": "a change of currency is not skipped for an older run",
+      "input": {
+        "report": {
+          "checkedAt": null,
+          "error": null,
+          "annual": {
+            "2024-12-31": {
+              "currency": "EUR",
+              "revenue": 12000,
+              "ebit": 5000,
+              "depreciation": 500,
+              "earnings": 4000,
+              "shares": 1000,
+              "operatingCashFlow": 4500,
+              "investmentSpending": -1500,
+              "netCashFlow": -200
+            }
+          },
+          "quarterly": {
+            "2024-12-31": {
+              "currency": "EUR",
+              "revenue": 12000,
+              "ebit": 5000,
+              "depreciation": 500,
+              "earnings": 1100,
+              "shares": 1000,
+              "operatingCashFlow": 4500,
+              "investmentSpending": -1500,
+              "netCashFlow": -200
+            },
+            "2025-03-31": {
+              "currency": "EUR",
+              "revenue": 12000,
+              "ebit": 5000,
+              "depreciation": 500,
+              "earnings": 1100,
+              "shares": 1000,
+              "operatingCashFlow": 4500,
+              "investmentSpending": -1500,
+              "netCashFlow": -200
+            },
+            "2025-06-30": {
+              "currency": "EUR",
+              "revenue": 12000,
+              "ebit": 5000,
+              "depreciation": 500,
+              "earnings": 1100,
+              "shares": 1000,
+              "operatingCashFlow": 4500,
+              "investmentSpending": -1500,
+              "netCashFlow": -200
+            },
+            "2025-09-30": {
+              "currency": "EUR",
+              "revenue": 12000,
+              "ebit": 5000,
+              "depreciation": 500,
+              "earnings": 1100,
+              "shares": 1000,
+              "operatingCashFlow": 4500,
+              "investmentSpending": -1500,
+              "netCashFlow": -200
+            },
+            "2025-12-31": {
+              "currency": "USD",
+              "revenue": 12000,
+              "ebit": 5000,
+              "depreciation": 500,
+              "earnings": 1100,
+              "shares": 1000,
+              "operatingCashFlow": 4500,
+              "investmentSpending": -1500,
+              "netCashFlow": -200
+            },
+            "2026-03-31": {
+              "currency": "EUR",
+              "revenue": 12000,
+              "ebit": 5000,
+              "depreciation": 500,
+              "earnings": null,
+              "shares": 1000,
+              "operatingCashFlow": 4500,
+              "investmentSpending": -1500,
+              "netCashFlow": -200
+            }
+          }
+        },
+        "lots": [],
+        "view": "company",
+        "czk": false,
+        "today": "2026-06-30",
+        "rates": {},
+        "prices": [],
+        "priceCurrency": "EUR",
+        "livePrice": 44,
+        "livePriceCurrency": "EUR"
+      },
+      "expect": {"peNow":{"value":11},"peNow.basis":{"value":"year"}}
+    },
+    {
+      "name": "each quarter has its own share count",
+      "input": {
+        "report": {
+          "checkedAt": null,
+          "error": null,
+          "annual": {
+            "2025-12-31": {
+              "currency": "EUR",
+              "revenue": 12000,
+              "ebit": 5000,
+              "depreciation": 500,
+              "earnings": 4000,
+              "shares": 1600,
+              "operatingCashFlow": 4500,
+              "investmentSpending": -1500,
+              "netCashFlow": -200
+            }
+          },
+          "quarterly": {
+            "2025-03-31": {
+              "currency": "EUR",
+              "revenue": 12000,
+              "ebit": 5000,
+              "depreciation": 500,
+              "earnings": 1100,
+              "shares": 1000,
+              "operatingCashFlow": 4500,
+              "investmentSpending": -1500,
+              "netCashFlow": -200
+            },
+            "2025-06-30": {
+              "currency": "EUR",
+              "revenue": 12000,
+              "ebit": 5000,
+              "depreciation": 500,
+              "earnings": 1100,
+              "shares": 1000,
+              "operatingCashFlow": 4500,
+              "investmentSpending": -1500,
+              "netCashFlow": -200
+            },
+            "2025-09-30": {
+              "currency": "EUR",
+              "revenue": 12000,
+              "ebit": 5000,
+              "depreciation": 500,
+              "earnings": 1100,
+              "shares": 1600,
+              "operatingCashFlow": 4500,
+              "investmentSpending": -1500,
+              "netCashFlow": -200
+            },
+            "2025-12-31": {
+              "currency": "EUR",
+              "revenue": 12000,
+              "ebit": 5000,
+              "depreciation": 500,
+              "earnings": 1100,
+              "shares": 1600,
+              "operatingCashFlow": 4500,
+              "investmentSpending": -1500,
+              "netCashFlow": -200
+            }
+          }
+        },
+        "lots": [],
+        "view": "company",
+        "czk": false,
+        "today": "2026-06-30",
+        "rates": {},
+        "prices": [],
+        "priceCurrency": "EUR",
+        "livePrice": 44,
+        "livePriceCurrency": "EUR"
+      },
+      "expect": {"peNow":{"value":12.307692307692308},"peNow.basis":{"value":"quarters"}}
+    },
+    {
+      "name": "one loss-making quarter among profits",
+      "input": {
+        "report": {
+          "checkedAt": null,
+          "error": null,
+          "annual": {
+            "2025-12-31": {
+              "currency": "EUR",
+              "revenue": 12000,
+              "ebit": 5000,
+              "depreciation": 500,
+              "earnings": 4000,
+              "shares": 1000,
+              "operatingCashFlow": 4500,
+              "investmentSpending": -1500,
+              "netCashFlow": -200
+            }
+          },
+          "quarterly": {
+            "2025-03-31": {
+              "currency": "EUR",
+              "revenue": 12000,
+              "ebit": 5000,
+              "depreciation": 500,
+              "earnings": -100,
+              "shares": 1000,
+              "operatingCashFlow": 4500,
+              "investmentSpending": -1500,
+              "netCashFlow": -200
+            },
+            "2025-06-30": {
+              "currency": "EUR",
+              "revenue": 12000,
+              "ebit": 5000,
+              "depreciation": 500,
+              "earnings": 1100,
+              "shares": 1000,
+              "operatingCashFlow": 4500,
+              "investmentSpending": -1500,
+              "netCashFlow": -200
+            },
+            "2025-09-30": {
+              "currency": "EUR",
+              "revenue": 12000,
+              "ebit": 5000,
+              "depreciation": 500,
+              "earnings": 1100,
+              "shares": 1000,
+              "operatingCashFlow": 4500,
+              "investmentSpending": -1500,
+              "netCashFlow": -200
+            },
+            "2025-12-31": {
+              "currency": "EUR",
+              "revenue": 12000,
+              "ebit": 5000,
+              "depreciation": 500,
+              "earnings": 1100,
+              "shares": 1000,
+              "operatingCashFlow": 4500,
+              "investmentSpending": -1500,
+              "netCashFlow": -200
+            }
+          }
+        },
+        "lots": [],
+        "view": "company",
+        "czk": false,
+        "today": "2026-06-30",
+        "rates": {},
+        "prices": [],
+        "priceCurrency": "EUR",
+        "livePrice": 44,
+        "livePriceCurrency": "EUR"
+      },
+      "expect": {"peNow":{"value":13.75},"peNow.basis":{"value":"quarters"}}
+    },
+    {
+      "name": "a year of exactly no earnings is a loss",
+      "input": {
+        "report": {
+          "checkedAt": null,
+          "error": null,
+          "annual": {
+            "2025-12-31": {
+              "currency": "EUR",
+              "revenue": 12000,
+              "ebit": 5000,
+              "depreciation": 500,
+              "earnings": 0,
+              "shares": 1000,
+              "operatingCashFlow": 4500,
+              "investmentSpending": -1500,
+              "netCashFlow": -200
+            }
+          },
+          "quarterly": {}
+        },
+        "lots": [],
+        "view": "company",
+        "czk": false,
+        "today": "2026-06-30",
+        "rates": {},
+        "prices": [],
+        "priceCurrency": "EUR",
+        "livePrice": 44,
+        "livePriceCurrency": "EUR"
+      },
+      "expect": {"peNow":{"gap":"loss"},"peNow.basis":{"value":"year"}}
+    },
+    {
+      "name": "the latest year may lack earnings",
+      "input": {
+        "report": {
+          "checkedAt": null,
+          "error": null,
+          "annual": {
+            "2024-12-31": {
+              "currency": "EUR",
+              "revenue": 12000,
+              "ebit": 5000,
+              "depreciation": 500,
+              "earnings": 4000,
+              "shares": 1000,
+              "operatingCashFlow": 4500,
+              "investmentSpending": -1500,
+              "netCashFlow": -200
+            },
+            "2025-12-31": {
+              "currency": "EUR",
+              "revenue": 12000,
+              "ebit": 5000,
+              "depreciation": 500,
+              "earnings": null,
+              "shares": 1000,
+              "operatingCashFlow": 4500,
+              "investmentSpending": -1500,
+              "netCashFlow": -200
+            }
+          },
+          "quarterly": {}
+        },
+        "lots": [],
+        "view": "company",
+        "czk": false,
+        "today": "2026-06-30",
+        "rates": {},
+        "prices": [],
+        "priceCurrency": "EUR",
+        "livePrice": 44,
+        "livePriceCurrency": "EUR"
+      },
+      "expect": {"peNow":{"gap":"no-data"},"peNow.basis":{"value":"year"}}
+    },
+    {
+      "name": "a year holding only shares is not the latest",
+      "input": {
+        "report": {
+          "checkedAt": null,
+          "error": null,
+          "annual": {
+            "2025-12-31": {
+              "currency": "EUR",
+              "revenue": 12000,
+              "ebit": 5000,
+              "depreciation": 500,
+              "earnings": 4000,
+              "shares": 1000,
+              "operatingCashFlow": 4500,
+              "investmentSpending": -1500,
+              "netCashFlow": -200
+            },
+            "2026-12-31": {
+              "currency": null,
+              "revenue": null,
+              "ebit": null,
+              "depreciation": null,
+              "earnings": null,
+              "shares": 1000,
+              "operatingCashFlow": null,
+              "investmentSpending": null,
+              "netCashFlow": null
+            }
+          },
+          "quarterly": {}
+        },
+        "lots": [],
+        "view": "company",
+        "czk": false,
+        "today": "2027-01-31",
+        "rates": {},
+        "prices": [],
+        "priceCurrency": "EUR",
+        "livePrice": 44,
+        "livePriceCurrency": "EUR"
+      },
+      "expect": {"peNow":{"value":11},"peNow.basis":{"value":"year"}}
+    },
+    {
+      "name": "live price of the quarters at today's rate",
+      "input": {
+        "report": {
+          "checkedAt": null,
+          "error": null,
+          "annual": {
+            "2025-12-31": {
+              "currency": "EUR",
+              "revenue": 12000,
+              "ebit": 5000,
+              "depreciation": 500,
+              "earnings": 4000,
+              "shares": 1000,
+              "operatingCashFlow": 4500,
+              "investmentSpending": -1500,
+              "netCashFlow": -200
+            }
+          },
+          "quarterly": {
+            "2025-03-31": {
+              "currency": "EUR",
+              "revenue": 12000,
+              "ebit": 5000,
+              "depreciation": 500,
+              "earnings": 1100,
+              "shares": 1000,
+              "operatingCashFlow": 4500,
+              "investmentSpending": -1500,
+              "netCashFlow": -200
+            },
+            "2025-06-30": {
+              "currency": "EUR",
+              "revenue": 12000,
+              "ebit": 5000,
+              "depreciation": 500,
+              "earnings": 1100,
+              "shares": 1000,
+              "operatingCashFlow": 4500,
+              "investmentSpending": -1500,
+              "netCashFlow": -200
+            },
+            "2025-09-30": {
+              "currency": "EUR",
+              "revenue": 12000,
+              "ebit": 5000,
+              "depreciation": 500,
+              "earnings": 1100,
+              "shares": 1000,
+              "operatingCashFlow": 4500,
+              "investmentSpending": -1500,
+              "netCashFlow": -200
+            },
+            "2025-12-31": {
+              "currency": "EUR",
+              "revenue": 12000,
+              "ebit": 5000,
+              "depreciation": 500,
+              "earnings": 1100,
+              "shares": 1000,
+              "operatingCashFlow": 4500,
+              "investmentSpending": -1500,
+              "netCashFlow": -200
+            }
+          }
+        },
+        "lots": [],
+        "view": "company",
+        "czk": false,
+        "today": "2026-06-30",
+        "rates": {"USD":[["2025-12-31",20],["2026-06-30",22]],"EUR":[["2025-12-31",25],["2026-06-30",25]]},
+        "prices": [],
+        "priceCurrency": null,
+        "livePrice": 50,
+        "livePriceCurrency": "USD"
+      },
+      "expect": {"peNow":{"value":10},"peNow.basis":{"value":"quarters"}}
+    },
+    {
+      "name": "live price of the year at today's rate",
+      "input": {
+        "report": {
+          "checkedAt": null,
+          "error": null,
+          "annual": {
+            "2025-12-31": {
+              "currency": "EUR",
+              "revenue": 12000,
+              "ebit": 5000,
+              "depreciation": 500,
+              "earnings": 4000,
+              "shares": 1000,
+              "operatingCashFlow": 4500,
+              "investmentSpending": -1500,
+              "netCashFlow": -200
+            }
+          },
+          "quarterly": {}
+        },
+        "lots": [],
+        "view": "company",
+        "czk": false,
+        "today": "2026-06-30",
+        "rates": {"USD":[["2025-12-31",20],["2026-06-30",22]],"EUR":[["2025-12-31",25],["2026-06-30",25]]},
+        "prices": [],
+        "priceCurrency": null,
+        "livePrice": 50,
+        "livePriceCurrency": "USD"
+      },
+      "expect": {"peNow":{"value":11},"peNow.basis":{"value":"year"}}
+    },
+    {
+      "name": "a rate 11 days old does not convert the live price",
+      "input": {
+        "report": {
+          "checkedAt": null,
+          "error": null,
+          "annual": {
+            "2025-12-31": {
+              "currency": "EUR",
+              "revenue": 12000,
+              "ebit": 5000,
+              "depreciation": 500,
+              "earnings": 4000,
+              "shares": 1000,
+              "operatingCashFlow": 4500,
+              "investmentSpending": -1500,
+              "netCashFlow": -200
+            }
+          },
+          "quarterly": {}
+        },
+        "lots": [],
+        "view": "company",
+        "czk": false,
+        "today": "2026-06-30",
+        "rates": {"USD":[["2026-06-19",22]],"EUR":[["2026-06-30",25]]},
+        "prices": [],
+        "priceCurrency": null,
+        "livePrice": 50,
+        "livePriceCurrency": "USD"
+      },
+      "expect": {"peNow":{"gap":"no-rate"},"peNow.basis":{"value":"year"}}
+    },
+    {
+      "name": "quarters 80 and 100 days apart are in a row",
+      "input": {
+        "report": {
+          "checkedAt": null,
+          "error": null,
+          "annual": {
+            "2025-12-31": {
+              "currency": "EUR",
+              "revenue": 12000,
+              "ebit": 5000,
+              "depreciation": 500,
+              "earnings": 4000,
+              "shares": 1000,
+              "operatingCashFlow": 4500,
+              "investmentSpending": -1500,
+              "netCashFlow": -200
+            }
+          },
+          "quarterly": {
+            "2025-04-05": {
+              "currency": "EUR",
+              "revenue": 12000,
+              "ebit": 5000,
+              "depreciation": 500,
+              "earnings": 1100,
+              "shares": 1000,
+              "operatingCashFlow": 4500,
+              "investmentSpending": -1500,
+              "netCashFlow": -200
+            },
+            "2025-07-04": {
+              "currency": "EUR",
+              "revenue": 12000,
+              "ebit": 5000,
+              "depreciation": 500,
+              "earnings": 1100,
+              "shares": 1000,
+              "operatingCashFlow": 4500,
+              "investmentSpending": -1500,
+              "netCashFlow": -200
+            },
+            "2025-10-12": {
+              "currency": "EUR",
+              "revenue": 12000,
+              "ebit": 5000,
+              "depreciation": 500,
+              "earnings": 1100,
+              "shares": 1000,
+              "operatingCashFlow": 4500,
+              "investmentSpending": -1500,
+              "netCashFlow": -200
+            },
+            "2025-12-31": {
+              "currency": "EUR",
+              "revenue": 12000,
+              "ebit": 5000,
+              "depreciation": 500,
+              "earnings": 1100,
+              "shares": 1000,
+              "operatingCashFlow": 4500,
+              "investmentSpending": -1500,
+              "netCashFlow": -200
+            }
+          }
+        },
+        "lots": [],
+        "view": "company",
+        "czk": false,
+        "today": "2026-06-30",
+        "rates": {},
+        "prices": [],
+        "priceCurrency": "EUR",
+        "livePrice": 44,
+        "livePriceCurrency": "EUR"
+      },
+      "expect": {"peNow":{"value":10},"peNow.basis":{"value":"quarters"}}
+    },
+    {
+      "name": "quarters 101 days apart are not in a row",
+      "input": {
+        "report": {
+          "checkedAt": null,
+          "error": null,
+          "annual": {
+            "2025-12-31": {
+              "currency": "EUR",
+              "revenue": 12000,
+              "ebit": 5000,
+              "depreciation": 500,
+              "earnings": 4000,
+              "shares": 1000,
+              "operatingCashFlow": 4500,
+              "investmentSpending": -1500,
+              "netCashFlow": -200
+            }
+          },
+          "quarterly": {
+            "2025-03-24": {
+              "currency": "EUR",
+              "revenue": 12000,
+              "ebit": 5000,
+              "depreciation": 500,
+              "earnings": 1100,
+              "shares": 1000,
+              "operatingCashFlow": 4500,
+              "investmentSpending": -1500,
+              "netCashFlow": -200
+            },
+            "2025-06-22": {
+              "currency": "EUR",
+              "revenue": 12000,
+              "ebit": 5000,
+              "depreciation": 500,
+              "earnings": 1100,
+              "shares": 1000,
+              "operatingCashFlow": 4500,
+              "investmentSpending": -1500,
+              "netCashFlow": -200
+            },
+            "2025-10-01": {
+              "currency": "EUR",
+              "revenue": 12000,
+              "ebit": 5000,
+              "depreciation": 500,
+              "earnings": 1100,
+              "shares": 1000,
+              "operatingCashFlow": 4500,
+              "investmentSpending": -1500,
+              "netCashFlow": -200
+            },
+            "2025-12-31": {
+              "currency": "EUR",
+              "revenue": 12000,
+              "ebit": 5000,
+              "depreciation": 500,
+              "earnings": 1100,
+              "shares": 1000,
+              "operatingCashFlow": 4500,
+              "investmentSpending": -1500,
+              "netCashFlow": -200
+            }
+          }
+        },
+        "lots": [],
+        "view": "company",
+        "czk": false,
+        "today": "2026-06-30",
+        "rates": {},
+        "prices": [],
+        "priceCurrency": "EUR",
+        "livePrice": 44,
+        "livePriceCurrency": "EUR"
+      },
+      "expect": {"peNow":{"value":11},"peNow.basis":{"value":"year"}}
+    },
+    {
+      "name": "quarters 79 days apart are not in a row",
+      "input": {
+        "report": {
+          "checkedAt": null,
+          "error": null,
+          "annual": {
+            "2025-12-31": {
+              "currency": "EUR",
+              "revenue": 12000,
+              "ebit": 5000,
+              "depreciation": 500,
+              "earnings": 4000,
+              "shares": 1000,
+              "operatingCashFlow": 4500,
+              "investmentSpending": -1500,
+              "netCashFlow": -200
+            }
+          },
+          "quarterly": {
+            "2025-04-16": {
+              "currency": "EUR",
+              "revenue": 12000,
+              "ebit": 5000,
+              "depreciation": 500,
+              "earnings": 1100,
+              "shares": 1000,
+              "operatingCashFlow": 4500,
+              "investmentSpending": -1500,
+              "netCashFlow": -200
+            },
+            "2025-07-15": {
+              "currency": "EUR",
+              "revenue": 12000,
+              "ebit": 5000,
+              "depreciation": 500,
+              "earnings": 1100,
+              "shares": 1000,
+              "operatingCashFlow": 4500,
+              "investmentSpending": -1500,
+              "netCashFlow": -200
+            },
+            "2025-10-13": {
+              "currency": "EUR",
+              "revenue": 12000,
+              "ebit": 5000,
+              "depreciation": 500,
+              "earnings": 1100,
+              "shares": 1000,
+              "operatingCashFlow": 4500,
+              "investmentSpending": -1500,
+              "netCashFlow": -200
+            },
+            "2025-12-31": {
+              "currency": "EUR",
+              "revenue": 12000,
+              "ebit": 5000,
+              "depreciation": 500,
+              "earnings": 1100,
+              "shares": 1000,
+              "operatingCashFlow": 4500,
+              "investmentSpending": -1500,
+              "netCashFlow": -200
+            }
+          }
+        },
+        "lots": [],
+        "view": "company",
+        "czk": false,
+        "today": "2026-06-30",
+        "rates": {},
+        "prices": [],
+        "priceCurrency": "EUR",
+        "livePrice": 44,
+        "livePriceCurrency": "EUR"
+      },
+      "expect": {"peNow":{"value":11},"peNow.basis":{"value":"year"}}
     }
   ]
 }
