@@ -185,8 +185,9 @@ fun computePortfolioIrr(
 
     val anyLoading = rows.any { it.loading }
     // Waits for open rows still missing a price. A closed row can legitimately have no IRR
-    // (a total loss has no root), and must not blank the whole portfolio's figure.
-    val anyMissingPrice = rows.any { !it.isClosed && it.error == null && it.irr == null && !it.loading }
+    // (a total loss has no root), and must not blank the whole portfolio's figure. Nor can a row
+    // first bought today: all its cash flows share one date.
+    val anyMissingPrice = rows.any { !it.isClosed && it.error == null && it.irr == null && !it.loading && it.firstBuyDate < today }
     if (anyLoading || anyMissingPrice) return null
 
     fun toDc(amount: Double, currency: String) = convert(amount, currency, displayCurrency)
