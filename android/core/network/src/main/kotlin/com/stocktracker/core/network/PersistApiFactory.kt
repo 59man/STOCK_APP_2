@@ -69,3 +69,6 @@ fun createPersistApi(config: PersistApiConfig): PersistApi =
 
 fun createDeviceApi(config: PersistApiConfig): DeviceApi =
     buildPersistRetrofit(config).create(DeviceApi::class.java)
+
+fun createReportsApi(config: PersistApiConfig): ReportsApi =
+    buildPersistRetrofit(config).create(ReportsApi::class.java)
