@@ -36,6 +36,13 @@ NOT_PUBLIC.addSubnet('224.0.0.0', 3, 'ipv4')    // multicast and reserved
 NOT_PUBLIC.addAddress('::', 'ipv6')
 NOT_PUBLIC.addSubnet('64:ff9b::', 96, 'ipv6')   // NAT64, which wraps any IPv4 address
 NOT_PUBLIC.addSubnet('ff00::', 8, 'ipv6')       // multicast
+NOT_PUBLIC.addSubnet('192.0.0.0', 24, 'ipv4')   // protocol assignments
+NOT_PUBLIC.addSubnet('198.18.0.0', 15, 'ipv4')  // benchmarking
+NOT_PUBLIC.addSubnet('::', 96, 'ipv6')          // IPv4-compatible
+NOT_PUBLIC.addSubnet('::ffff:0:0:0', 96, 'ipv6') // IPv4-translated, not the mapped ::ffff:0:0/96
+NOT_PUBLIC.addSubnet('2002::', 16, 'ipv6')      // 6to4, which wraps any IPv4 address
+NOT_PUBLIC.addSubnet('64:ff9b:1::', 48, 'ipv6') // local NAT64
+NOT_PUBLIC.addSubnet('fec0::', 10, 'ipv6')      // site-local
 
 export const isPublicAddress = (ip) =>
   !!ip && !!isIP(ip) && !isPrivateAddress(ip) && !NOT_PUBLIC.check(ip, isIPv6(ip) ? 'ipv6' : 'ipv4')

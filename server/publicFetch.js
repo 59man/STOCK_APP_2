@@ -58,7 +58,11 @@ export async function checkPublicUrl(address, isAllowed = isPublicAddress) {
 function get(url, options) {
   return new Promise((resolve, reject) => {
     const client = url.protocol === 'https:' ? https : http
-    client.request(url, { ...options, agent: false }, resolve).on('error', reject).end()
+    client.request(url, { ...options, agent: false }, resolve)
+      .on('error', reject)
+      // A 101 answer closes the request with neither a response nor an error.
+      .on('close', () => reject(new Error('The connection closed without an answer.')))
+      .end()
   })
 }
 
@@ -96,6 +100,8 @@ export async function fetchPublic(address, { timeoutMs = 20_000, maxBytes = 2_00
         if (size > maxBytes) throw new Error('The page is too large.')
         chunks.push(chunk)
       }
+      // Without a declared length, the abort's closed socket reads as the end of the page.
+      signal.throwIfAborted()
       const contentType = res.headers['content-type'] ?? ''
       return { status: res.statusCode, url: url.href, contentType, text: decode(Buffer.concat(chunks), contentType) }
     }

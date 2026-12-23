@@ -1,6 +1,7 @@
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import dns from 'node:dns'
 import { createServer } from 'node:http'
+import { createServer as createTcpServer } from 'node:net'
 import { isPrivateAddress, isPublicAddress } from './privateAddress.js'
 import { checkPublicUrl, fetchPublic, RefusedAddress } from './publicFetch.js'
 
@@ -84,11 +85,12 @@ const local = { isAllowed: (ip) => ip === '127.0.0.1' }
 
 describe('isPublicAddress', () => {
   it.each(['127.0.0.1', '10.0.0.5', '192.168.0.1', '100.64.0.1', '169.254.1.1', '0.0.0.0', '224.0.0.1',
-    '::', '::1', 'fe80::1', 'fd7a::1', 'ff02::1', '::ffff:127.0.0.1', '64:ff9b::7f00:1', 'nonsense'])('%s is not public', (ip) => {
+    '::', '::1', 'fe80::1', 'fd7a::1', 'ff02::1', '::ffff:127.0.0.1', '64:ff9b::7f00:1', 'nonsense',
+    '198.18.0.1', '192.0.0.1', '::7f00:1', '::ffff:0:7f00:1', '2002:7f00:1::', '64:ff9b:1::1', 'fec0::1'])('%s is not public', (ip) => {
     expect(isPublicAddress(ip)).toBe(false)
   })
 
-  it.each(['1.1.1.1', '2606:4700::1111'])('%s is public', (ip) => {
+  it.each(['1.1.1.1', '2606:4700::1111', '::ffff:1.1.1.1'])('%s is public', (ip) => {
     expect(isPublicAddress(ip)).toBe(true)
   })
 
@@ -189,6 +191,31 @@ describe('fetchPublic', () => {
   it('gives up after the time limit while the name is being looked up', async () => {
     vi.spyOn(dns, 'lookup').mockImplementation(() => {})
     await expect(fetchPublic('http://example.test/', { timeoutMs: 200 })).rejects.toMatchObject({ name: 'TimeoutError' })
+  })
+
+  // Raw sockets: node:http would add a length or chunked encoding, or refuse to answer like this.
+  const rawServer = async (answer) => {
+    const sockets = []
+    const raw = createTcpServer((socket) => {
+      sockets.push(socket.on('error', () => {}))
+      socket.once('data', () => socket.write(answer))
+    })
+    await new Promise((done) => raw.listen(0, '127.0.0.1', done))
+    onTestFinished(() => {
+      for (const socket of sockets) socket.destroy()
+      raw.close()
+    })
+    return `http://127.0.0.1:${raw.address().port}/`
+  }
+
+  it('fails when the server switches protocols instead of answering', async () => {
+    const url = await rawServer('HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n\r\n')
+    await expect(fetchPublic(url, { ...local, timeoutMs: 600 })).rejects.toThrow('The connection closed without an answer.')
+  }, 2000)
+
+  it('does not return a page of undeclared length that the time limit cut off', async () => {
+    const url = await rawServer('HTTP/1.1 200 OK\r\n\r\nhalf a page')
+    await expect(fetchPublic(url, { ...local, timeoutMs: 200 })).rejects.toMatchObject({ name: 'TimeoutError' })
   })
 
   it('sends the plain client name', async () => {
