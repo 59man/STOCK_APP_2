@@ -41,4 +41,20 @@ class ReportsApiTest {
         assertEquals("test-key-123", recorded.getHeader("X-API-Key"))
         assertEquals("""{"ticker":"AAA.XX","address":""}""", recorded.body.readUtf8())
     }
+
+    @Test
+    fun `the answer and a refresh are asked for with the key`() = runTest {
+        server.enqueue(MockResponse().setBody("{}"))
+        server.enqueue(MockResponse().setResponseCode(202))
+
+        api.get()
+        api.refresh()
+
+        for ((method, path) in listOf("GET" to "/api/reports", "POST" to "/api/reports/refresh")) {
+            val recorded = server.takeRequest()
+            assertEquals(method, recorded.method)
+            assertEquals(path, recorded.path)
+            assertEquals("test-key-123", recorded.getHeader("X-API-Key"))
+        }
+    }
 }
