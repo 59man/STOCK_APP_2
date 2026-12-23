@@ -26,3 +26,16 @@ export function isLocalHostHeader(header) {
     return false
   }
 }
+
+// What a fetch on the owner's behalf must not reach, on top of the above. A list of its own, because
+// PRIVATE also decides who gets the API key.
+const NOT_PUBLIC = new BlockList()
+NOT_PUBLIC.addSubnet('169.254.0.0', 16, 'ipv4') // link-local
+NOT_PUBLIC.addSubnet('0.0.0.0', 8, 'ipv4')      // "this host"
+NOT_PUBLIC.addSubnet('224.0.0.0', 3, 'ipv4')    // multicast and reserved
+NOT_PUBLIC.addAddress('::', 'ipv6')
+NOT_PUBLIC.addSubnet('64:ff9b::', 96, 'ipv6')   // NAT64, which wraps any IPv4 address
+NOT_PUBLIC.addSubnet('ff00::', 8, 'ipv6')       // multicast
+
+export const isPublicAddress = (ip) =>
+  !!ip && !!isIP(ip) && !isPrivateAddress(ip) && !NOT_PUBLIC.check(ip, isIPv6(ip) ? 'ipv6' : 'ipv4')
