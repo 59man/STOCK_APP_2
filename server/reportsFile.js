@@ -71,9 +71,12 @@ export function mergeCompany(reports, ticker, { annual, quarterly, error }, at) 
   stamp(company, error, at)
 }
 
+// What is kept of a company's news, and so all that the collector needs to send.
+export const newestNews = (items) => [...items].sort((a, b) => b.date.localeCompare(a.date)).slice(0, MAX_NEWS)
+
 export function mergeNews(reports, ticker, { items = [], error }, at) {
   const news = (reports.news[ticker] ??= { checkedAt: null, error: null, items: [] })
   const byUrl = new Map([...news.items, ...items].map((item) => [item.url, item]))
-  news.items = [...byUrl.values()].sort((a, b) => b.date.localeCompare(a.date)).slice(0, MAX_NEWS)
+  news.items = newestNews(byUrl.values())
   stamp(news, error, at)
 }

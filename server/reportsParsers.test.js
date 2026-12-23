@@ -87,6 +87,13 @@ describe('parseTimeseries', () => {
 })
 
 describe('parseNews', () => {
+  it('drops an address over 2000 characters, keeps a short one on the same page', () => {
+    const body = `<p><a href="?1">${HEADLINE}</a> 2025-11-01</p>` +
+      `<p><a href="https://bbb.example/short">${HEADLINE}</a> 2025-11-02</p>`
+    const { items } = parseNews(`<html><body>${body}</body></html>`, `${BASE}${'a'.repeat(2000)}`, TODAY)
+    expect(items).toEqual([{ url: 'https://bbb.example/short', title: HEADLINE, date: '2025-11-02' }])
+  })
+
   it('reads RSS and Atom, CDATA and entities, as plain text', () => {
     expect(parseNews(fixture('feed.xml'), BASE, TODAY)).toEqual({
       feedUrl: null,

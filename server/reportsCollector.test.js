@@ -131,6 +131,16 @@ describe('news', () => {
     expect(asked).toEqual([PAGE])
   })
 
+  it('sends only the newest 100 headlines', async () => {
+    const day = (n) => new Date(Date.UTC(2026, 0, 1 + n)).toISOString().slice(0, 10)
+    // 37 and 150 share no factor, so this is every day once, in mixed order.
+    const mixed = Array.from({ length: 150 }, (_, i) => (i * 37) % 150)
+    const items = mixed.map((n) =>
+      `<item><title>Item ${n}</title><link>https://news.example.com/${n}</link><pubDate>${day(n)}</pubDate></item>`)
+    const [message] = await run(newsJob, site({ [PAGE]: `<rss><channel>${items.join('')}</channel></rss>` }))
+    expect(message.items.map((i) => i.date)).toEqual(Array.from({ length: 100 }, (_, i) => day(149 - i)))
+  })
+
   it('does not follow what a feed links to', async () => {
     const { asked } = await titles({
       [PAGE]: page(feedLink(FEED)),

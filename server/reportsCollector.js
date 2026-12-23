@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url'
 import { fetchPublic, RefusedAddress } from './publicFetch.js'
 import { sourceUrl, parseTimeseries } from './reportsSource.js'
 import { parseNews } from './newsParser.js'
+import { newestNews } from './reportsFile.js'
 
 const REFUSING = [401, 403, 429]
 
@@ -51,7 +52,7 @@ async function companyNews(address, get, today) {
       const fromFeed = await feedItems(feedUrl, get, today)
       if (fromFeed.length) items = fromFeed
     }
-    return { items, error: items.length ? null : 'no-items' }
+    return { items: newestNews(items), error: items.length ? null : 'no-items' }
   } catch (err) {
     return { error: err instanceof RefusedAddress ? 'bad-address' : 'unreachable' }
   }

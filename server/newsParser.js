@@ -60,11 +60,16 @@ function attribute(attrs, name) {
   return match ? decode(match[1] ?? match[2] ?? match[3]).trim() : null
 }
 
+// A page can be answered at an address thousands of characters long and hold thousands of links
+// relative to it, which would fill the collector's memory and stop every company's figures.
+const MAX_ADDRESS = 2000
+
 function webAddress(href, base) {
   if (!href) return null
   try {
     const url = new URL(href, base)
-    return url.protocol === 'http:' || url.protocol === 'https:' ? url.href : null
+    const web = url.protocol === 'http:' || url.protocol === 'https:'
+    return web && url.href.length <= MAX_ADDRESS ? url.href : null
   } catch {
     return null
   }
